@@ -28,7 +28,7 @@ class UsageMonitorService : Service() {
     val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
     if (Build.VERSION.SDK_INT >= 26) manager.createNotificationChannel(NotificationChannel("usage_limits", "App limits", NotificationManager.IMPORTANCE_LOW))
     val notification = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, "usage_limits") else Notification.Builder(this)
-    startForeground(4102, notification.setSmallIcon(android.R.drawable.ic_lock_idle_lock).setContentTitle("Calma está ativo").setContentText("Aplicando seus limites de uso").setOngoing(true).build())
+    startForeground(4102, notification.setSmallIcon(android.R.drawable.ic_lock_idle_lock).setContentTitle("Ligma Launcher está ativo").setContentText("Aplicando seus limites de uso").setOngoing(true).build())
     handler.post(tick)
   }
 

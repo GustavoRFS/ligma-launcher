@@ -1,4 +1,4 @@
-# Calma — setup de desenvolvimento
+# Ligma Launcher — setup de desenvolvimento
 
 O projeto combina a interface React Native/Expo com um módulo Kotlin local. O módulo é necessário para listar apps Android, consultar `UsageStatsManager` e aplicar `DevicePolicyManager.setPackagesSuspended()` quando o app é Device Owner.
 
@@ -27,10 +27,10 @@ Device Owner dá ao app poder administrativo sobre o aparelho. Para o modo de de
    adb shell dpm set-device-owner com.ligmalauncher.calma/expo.modules.devicepolicy.BlockAdminReceiver
    ```
 
-4. Em Configurações, defina **Calma** como app de início padrão.
-5. Abra o Calma e conceda **Acesso ao uso** nas configurações especiais do Android. A notificação persistente indica que o serviço nativo de monitoramento está ativo.
+4. Em Configurações, defina **Ligma Launcher** como app de início padrão.
+5. Abra o Ligma Launcher e conceda **Acesso ao uso** nas configurações especiais do Android. A notificação persistente indica que o serviço nativo de monitoramento está ativo.
 
-Não faça o provisionamento no seu aparelho principal sem backup. O Android impede que o usuário simplesmente desinstale um Device Owner ativo. O Calma mostra um botão de desativação enquanto estiver como Device Owner; ele tenta liberar os apps suspensos e limpar a propriedade antes de sair. Essa limpeza usa uma API Android depreciada para desenvolvimento e o Android descreve a remoção como best-effort.
+Não faça o provisionamento no seu aparelho principal sem backup. O Android impede que o usuário simplesmente desinstale um Device Owner ativo. O Ligma Launcher mostra um botão de desativação enquanto estiver como Device Owner; ele tenta liberar os apps suspensos e limpar a propriedade antes de sair. Essa limpeza usa uma API Android depreciada para desenvolvimento e o Android descreve a remoção como best-effort.
 
 ## Limites conhecidos deste MVP
 

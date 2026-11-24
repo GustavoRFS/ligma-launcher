@@ -1,4 +1,4 @@
 <resources>
-  <string name="device_admin_label">Calma app limits</string>
+  <string name="device_admin_label">Ligma Launcher app limits</string>
   <string name="device_admin_description">Device administrator used to suspend apps that have reached a configured limit.</string>
 </resources>

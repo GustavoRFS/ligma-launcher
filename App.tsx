@@ -106,7 +106,7 @@ export default function App() {
   if (loading) return <SafeAreaView style={styles.center}><ActivityIndicator color="#252525" /><StatusBar style="dark" /></SafeAreaView>;
   return <SafeAreaView style={styles.screen}>
     <StatusBar style="dark" />
-    <View style={styles.header}><Text style={styles.brand}>calma</Text><Text style={styles.subtitle}>seu espaço, no seu ritmo</Text></View>
+    <View style={styles.header}><Text style={styles.brand}>Ligma Launcher</Text><Text style={styles.subtitle}>seu espaço, no seu ritmo</Text></View>
     {!DevicePolicy.isUsageAccessGranted() ? <Pressable style={styles.notice} onPress={() => DevicePolicy.openUsageAccessSettings()}><Text style={styles.noticeText}>Ative o acesso ao uso para contar seu tempo ↗</Text></Pressable> : null}
     {!DevicePolicy.isDeviceOwner() ? <View style={styles.notice}><Text style={styles.noticeText}>Instale como Device Owner para bloquear apps de verdade. Consulte SETUP.md.</Text></View> : null}
     {DevicePolicy.isDeviceOwner() ? <Pressable style={styles.ownerNotice} onPress={() => Alert.alert('Desativar Device Owner?', 'Isso remove a administração e libera os apps suspensos. Será necessário provisionar novamente por ADB para reativar.', [{ text: 'Cancelar', style: 'cancel' }, { text: 'Desativar', style: 'destructive', onPress: () => { void DevicePolicy.releaseDeviceOwner().then(refresh); } }])}><Text style={styles.ownerText}>Device Owner ativo · toque para desativar</Text></Pressable> : null}

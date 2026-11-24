@@ -1,4 +1,4 @@
-# Calma Launcher
+# Ligma Launcher
 
 Launcher Android minimalista com favoritos, grupos e limites de uso. A interface usa React Native/Expo; um módulo Kotlin usa `UsageStatsManager` e, no modo Device Owner, `DevicePolicyManager` para suspender apps bloqueados.
 
