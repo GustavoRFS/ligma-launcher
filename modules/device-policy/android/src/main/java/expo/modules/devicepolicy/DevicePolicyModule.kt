@@ -19,7 +19,7 @@ class DevicePolicyModule : Module() {
   private fun context(): Context = requireNotNull(appContext.reactContext)
   private fun admin() = ComponentName(context(), BlockAdminReceiver::class.java)
   private fun dpm() = context().getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
-  private val prefs get() = context().getSharedPreferences("calma", Context.MODE_PRIVATE)
+  private val prefs get() = LauncherPrefs.get(context())
 
   override fun definition() = ModuleDefinition {
     Name("DevicePolicy")

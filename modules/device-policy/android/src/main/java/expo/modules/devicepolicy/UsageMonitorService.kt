@@ -38,7 +38,8 @@ class UsageMonitorService : Service() {
   override fun onDestroy() { handler.removeCallbacks(tick); super.onDestroy() }
 
   private fun enforce() {
-    val configText = getSharedPreferences("calma", MODE_PRIVATE).getString("config", null) ?: return
+    val prefs = LauncherPrefs.get(this)
+    val configText = prefs.getString("config", null) ?: return
     val admin = ComponentName(this, BlockAdminReceiver::class.java)
     val policy = getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
     if (!policy.isDeviceOwnerApp(packageName)) return
@@ -78,10 +79,10 @@ class UsageMonitorService : Service() {
       for (i in 0 until windows.length()) if (inWindow(windows.optJSONObject(i) ?: continue)) blocked.add(pkg)
     }
     blocked.remove(packageName)
-    val previous = getSharedPreferences("calma", MODE_PRIVATE).getStringSet("suspended", emptySet()).orEmpty()
+    val previous = prefs.getStringSet("suspended", emptySet()).orEmpty()
     val toResume = previous - blocked
     if (toResume.isNotEmpty()) policy.setPackagesSuspended(admin, toResume.toTypedArray(), false)
     if (blocked.isNotEmpty()) policy.setPackagesSuspended(admin, blocked.toTypedArray(), true)
-    getSharedPreferences("calma", MODE_PRIVATE).edit().putStringSet("suspended", blocked).apply()
+    prefs.edit().putStringSet("suspended", blocked).apply()
   }
 }

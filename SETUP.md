@@ -24,7 +24,7 @@ Device Owner dá ao app poder administrativo sobre o aparelho. Para o modo de de
 3. Execute:
 
    ```sh
-   adb shell dpm set-device-owner com.ligmalauncher.calma/expo.modules.devicepolicy.BlockAdminReceiver
+   adb shell dpm set-device-owner com.ligmalauncher.ligma_launcher/expo.modules.devicepolicy.BlockAdminReceiver
    ```
 
 4. Em Configurações, defina **Ligma Launcher** como app de início padrão.
