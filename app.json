@@ -1,0 +1,33 @@
+{
+  "expo": {
+    "name": "ligma-launcher",
+    "slug": "ligma-launcher",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "runtimeVersion": { "policy": "fingerprint" },
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "package": "com.ligmalauncher.calma",
+      "permissions": [
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_SPECIAL_USE",
+        "android.permission.POST_NOTIFICATIONS"
+      ],
+      "adaptiveIcon": {
+        "backgroundColor": "#E6F4FE",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "plugins": ["./plugins/withDeviceOwnerLauncher"],
+    "web": {
+      "favicon": "./assets/favicon.png"
+    }
+  }
+}
