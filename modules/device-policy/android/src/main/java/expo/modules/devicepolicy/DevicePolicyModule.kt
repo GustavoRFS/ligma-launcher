@@ -119,16 +119,16 @@ class DevicePolicyModule : Module() {
     }
 
     AsyncFunction("requestHomeRole") { forcePrompt: Boolean ->
-      val appContext = context()
-      val homeActivity = appContext.packageManager.resolveActivity(
-        Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(appContext.packageName), 0
+      val androidContext = context()
+      val homeActivity = androidContext.packageManager.resolveActivity(
+        Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(androidContext.packageName), 0
       )?.activityInfo?.let { ComponentName(it.packageName, it.name) } ?: return@AsyncFunction false
       val homeFilter = IntentFilter(Intent.ACTION_MAIN).apply {
         addCategory(Intent.CATEGORY_HOME)
         addCategory(Intent.CATEGORY_DEFAULT)
       }
       val policy = dpm()
-      if (policy.isDeviceOwnerApp(appContext.packageName)) {
+      if (policy.isDeviceOwnerApp(androidContext.packageName)) {
         policy.addPersistentPreferredActivity(admin(), homeFilter, homeActivity)
         return@AsyncFunction true
       }
@@ -136,15 +136,15 @@ class DevicePolicyModule : Module() {
       if (!forcePrompt && requestAlreadyShown) return@AsyncFunction false
       prefs.edit().putBoolean("home_role_request_shown", true).apply()
       if (android.os.Build.VERSION.SDK_INT >= 29) {
-        val roles = appContext.getSystemService(RoleManager::class.java)
+        val roles = androidContext.getSystemService(RoleManager::class.java)
         if (roles.isRoleAvailable(RoleManager.ROLE_HOME)) {
-          val activity = appContext.activityProvider?.currentActivity ?: return@AsyncFunction false
+          val activity = this@DevicePolicyModule.appContext.activityProvider?.currentActivity ?: return@AsyncFunction false
           @Suppress("DEPRECATION")
           activity.startActivityForResult(roles.createRequestRoleIntent(RoleManager.ROLE_HOME), 4721)
           return@AsyncFunction false
         }
       }
-      appContext.startActivity(Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+      androidContext.startActivity(Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
       false
     }
 
