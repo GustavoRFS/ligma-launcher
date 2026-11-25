@@ -43,4 +43,4 @@ Não faça o provisionamento no seu aparelho principal sem backup. O Android imp
 
 ## OTA
 
-Depois de `update:configure` e de uma build com `runtimeVersion` compatível, publique mudanças JavaScript/estilos com `npx eas-cli@latest update --channel preview --message "..."`. Mudanças em Kotlin, permissões, manifest, plugins ou dependências nativas precisam de uma nova build Android antes que OTA possa usá-las. O runtime fingerprintado evita que um bundle JS seja enviado a um binário incompatível.
+Depois de `update:configure` e de uma build com `runtimeVersion` compatível, publique mudanças JavaScript/estilos com `npx eas-cli@latest update --channel preview --message "..."`. Mudanças em Kotlin, permissões, manifest, plugins ou dependências nativas precisam de uma nova build Android antes que OTA possa usá-las. Este projeto usa a política `appVersion`: incremente `expo.version` em `app.json` sempre que alterar o código ou as dependências nativas; isso cria um runtime novo e evita enviar JS incompatível a um binário antigo.
