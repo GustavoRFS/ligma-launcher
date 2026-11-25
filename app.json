@@ -5,7 +5,7 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "runtimeVersion": {
-      "policy": "fingerprint"
+      "policy": "appVersion"
     },
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
