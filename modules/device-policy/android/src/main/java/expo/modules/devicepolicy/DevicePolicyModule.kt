@@ -138,7 +138,7 @@ class DevicePolicyModule : Module() {
       if (android.os.Build.VERSION.SDK_INT >= 29) {
         val roles = appContext.getSystemService(RoleManager::class.java)
         if (roles.isRoleAvailable(RoleManager.ROLE_HOME)) {
-          val activity = appContext.currentActivity ?: return@AsyncFunction false
+          val activity = appContext.activityProvider?.currentActivity ?: return@AsyncFunction false
           @Suppress("DEPRECATION")
           activity.startActivityForResult(roles.createRequestRoleIntent(RoleManager.ROLE_HOME), 4721)
           return@AsyncFunction false
