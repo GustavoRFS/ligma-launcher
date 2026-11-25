@@ -2,7 +2,7 @@
   "expo": {
     "name": "Ligma Launcher",
     "slug": "ligma-launcher",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "orientation": "portrait",
     "runtimeVersion": {
       "policy": "appVersion"
@@ -14,6 +14,7 @@
     },
     "android": {
       "package": "com.ligmalauncher.ligma_launcher",
+      "versionCode": 2,
       "permissions": [
         "android.permission.FOREGROUND_SERVICE",
         "android.permission.FOREGROUND_SERVICE_SPECIAL_USE",

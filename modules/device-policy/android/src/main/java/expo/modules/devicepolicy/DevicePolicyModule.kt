@@ -84,6 +84,7 @@ class DevicePolicyModule : Module() {
     AsyncFunction("startMonitoring") {
       val intent = Intent(context(), UsageMonitorService::class.java)
       if (android.os.Build.VERSION.SDK_INT >= 26) context().startForegroundService(intent) else context().startService(intent)
+      Unit
     }
 
     AsyncFunction("releaseDeviceOwner") {
