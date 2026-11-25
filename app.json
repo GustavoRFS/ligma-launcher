@@ -4,7 +4,9 @@
     "slug": "ligma-launcher",
     "version": "1.0.0",
     "orientation": "portrait",
-    "runtimeVersion": { "policy": "fingerprint" },
+    "runtimeVersion": {
+      "policy": "fingerprint"
+    },
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "ios": {
@@ -25,9 +27,20 @@
       },
       "predictiveBackGestureEnabled": false
     },
-    "plugins": ["./plugins/withDeviceOwnerLauncher"],
+    "plugins": [
+      "./plugins/withDeviceOwnerLauncher"
+    ],
     "web": {
       "favicon": "./assets/favicon.png"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "fdfe1ff4-b6ad-455e-9550-9c63f39db9cb"
+      }
+    },
+    "owner": "gustavorfsdev",
+    "updates": {
+      "url": "https://u.expo.dev/fdfe1ff4-b6ad-455e-9550-9c63f39db9cb"
     }
   }
 }
