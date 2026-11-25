@@ -2,10 +2,15 @@ package expo.modules.devicepolicy
 
 import android.app.AppOpsManager
 import android.app.admin.DevicePolicyManager
+import android.app.role.RoleManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.LauncherApps
+import android.util.Base64
 import android.os.Process
 import android.os.UserHandle
 import android.provider.Settings
@@ -14,6 +19,7 @@ import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import org.json.JSONObject
 import java.util.Calendar
+import java.io.ByteArrayOutputStream
 
 class DevicePolicyModule : Module() {
   private fun context(): Context = requireNotNull(appContext.reactContext)
@@ -34,12 +40,28 @@ class DevicePolicyModule : Module() {
     }
 
     AsyncFunction("listApps") {
+      val packageManager = context().packageManager
       val launcherApps = context().getSystemService(Context.LAUNCHER_APPS_SERVICE) as LauncherApps
       launcherApps.getActivityList(null, Process.myUserHandle())
         .map { it.applicationInfo }
         .distinctBy { it.packageName }
         .filter { it.packageName != context().packageName }
-        .map { mapOf("packageName" to it.packageName, "label" to context().packageManager.getApplicationLabel(it).toString()) }
+        .map { app ->
+          val iconBitmap = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
+          val drawable = app.loadIcon(packageManager)
+          drawable.setBounds(0, 0, iconBitmap.width, iconBitmap.height)
+          drawable.draw(Canvas(iconBitmap))
+          val bytes = ByteArrayOutputStream().use { output ->
+            iconBitmap.compress(Bitmap.CompressFormat.PNG, 100, output)
+            output.toByteArray()
+          }
+          iconBitmap.recycle()
+          mapOf(
+            "packageName" to app.packageName,
+            "label" to packageManager.getApplicationLabel(app).toString(),
+            "icon" to "data:image/png;base64,${Base64.encodeToString(bytes, Base64.NO_WRAP)}"
+          )
+        }
         .sortedBy { (it["label"] as String).lowercase() }
     }
 
@@ -87,6 +109,45 @@ class DevicePolicyModule : Module() {
       Unit
     }
 
+    Function("isHomeApp") {
+      val roles = if (android.os.Build.VERSION.SDK_INT >= 29) context().getSystemService(RoleManager::class.java) else null
+      val roleHeld = roles?.let { it.isRoleAvailable(RoleManager.ROLE_HOME) && it.isRoleHeld(RoleManager.ROLE_HOME) } ?: false
+      roleHeld || run {
+        val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addCategory(Intent.CATEGORY_DEFAULT)
+        context().packageManager.resolveActivity(homeIntent, 0)?.activityInfo?.packageName == context().packageName
+      }
+    }
+
+    AsyncFunction("requestHomeRole") { forcePrompt: Boolean ->
+      val appContext = context()
+      val homeActivity = appContext.packageManager.resolveActivity(
+        Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(appContext.packageName), 0
+      )?.activityInfo?.let { ComponentName(it.packageName, it.name) } ?: return@AsyncFunction false
+      val homeFilter = IntentFilter(Intent.ACTION_MAIN).apply {
+        addCategory(Intent.CATEGORY_HOME)
+        addCategory(Intent.CATEGORY_DEFAULT)
+      }
+      val policy = dpm()
+      if (policy.isDeviceOwnerApp(appContext.packageName)) {
+        policy.addPersistentPreferredActivity(admin(), homeFilter, homeActivity)
+        return@AsyncFunction true
+      }
+      val requestAlreadyShown = prefs.getBoolean("home_role_request_shown", false)
+      if (!forcePrompt && requestAlreadyShown) return@AsyncFunction false
+      prefs.edit().putBoolean("home_role_request_shown", true).apply()
+      if (android.os.Build.VERSION.SDK_INT >= 29) {
+        val roles = appContext.getSystemService(RoleManager::class.java)
+        if (roles.isRoleAvailable(RoleManager.ROLE_HOME)) {
+          val activity = appContext.currentActivity ?: return@AsyncFunction false
+          @Suppress("DEPRECATION")
+          activity.startActivityForResult(roles.createRequestRoleIntent(RoleManager.ROLE_HOME), 4721)
+          return@AsyncFunction false
+        }
+      }
+      appContext.startActivity(Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+      false
+    }
+
     AsyncFunction("releaseDeviceOwner") {
       val policy = dpm()
       if (!policy.isDeviceOwnerApp(context().packageName)) return@AsyncFunction false
@@ -94,6 +155,7 @@ class DevicePolicyModule : Module() {
       if (suspended.isNotEmpty()) policy.setPackagesSuspended(admin(), suspended.toTypedArray(), false)
       prefs.edit().putStringSet("suspended", emptySet()).apply()
       context().stopService(Intent(context(), UsageMonitorService::class.java))
+      policy.clearPackagePersistentPreferredActivities(admin(), context().packageName)
       @Suppress("DEPRECATION")
       policy.clearDeviceOwnerApp(context().packageName)
       true

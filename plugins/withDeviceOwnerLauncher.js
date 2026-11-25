@@ -7,9 +7,12 @@ module.exports = function withDeviceOwnerLauncher(config) {
     if (!application) return config;
     const main = application.activity?.find(activity => activity.$?.['android:name']?.includes('MainActivity'));
     if (!main) return config;
+    main.$['android:exported'] = 'true';
     main['intent-filter'] = main['intent-filter'] || [];
     const hasHome = main['intent-filter'].some(filter =>
-      filter.category?.some(item => item.$?.['android:name'] === 'android.intent.category.HOME'));
+      filter.action?.some(item => item.$?.['android:name'] === 'android.intent.action.MAIN') &&
+      filter.category?.some(item => item.$?.['android:name'] === 'android.intent.category.HOME') &&
+      filter.category?.some(item => item.$?.['android:name'] === 'android.intent.category.DEFAULT'));
     if (!hasHome) main['intent-filter'].push({
       action: [{ $: { 'android:name': 'android.intent.action.MAIN' } }],
       category: [

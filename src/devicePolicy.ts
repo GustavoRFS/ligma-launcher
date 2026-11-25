@@ -1,7 +1,7 @@
 import { requireNativeModule } from 'expo-modules-core';
 import { Platform } from 'react-native';
 
-export type AppInfo = { packageName: string; label: string };
+export type AppInfo = { packageName: string; label: string; icon: string };
 export type TimeWindow = { start: string; end: string };
 export type Group = { id: string; name: string; apps: string[]; appLimits?: Record<string, number>; limitMinutes: number; blockedTimes: TimeWindow[] };
 export type LauncherConfig = {
@@ -23,6 +23,8 @@ type DevicePolicyModuleType = {
   isUsageAccessGranted(): boolean;
   isDeviceOwner(): boolean;
   startMonitoring(): Promise<void>;
+  isHomeApp(): boolean;
+  requestHomeRole(forcePrompt: boolean): Promise<boolean>;
   releaseDeviceOwner(): Promise<boolean>;
 };
 
@@ -38,6 +40,8 @@ const unsupported: DevicePolicyModuleType = {
   isUsageAccessGranted: () => false,
   isDeviceOwner: () => false,
   startMonitoring: async () => undefined,
+  isHomeApp: () => false,
+  requestHomeRole: async () => false,
   releaseDeviceOwner: async () => false,
 };
 
