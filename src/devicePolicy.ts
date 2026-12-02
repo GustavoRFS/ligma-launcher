@@ -12,6 +12,7 @@ export type LauncherConfig = {
 };
 
 type DevicePolicyModuleType = {
+  addListener?: (eventName: 'homeIntent', listener: (event: Record<string, never>) => void) => { remove(): void };
   loadConfig(): Promise<LauncherConfig | null>;
   saveConfig(config: LauncherConfig): Promise<void>;
   listApps(): Promise<AppInfo[]>;
@@ -24,6 +25,7 @@ type DevicePolicyModuleType = {
   isDeviceOwner(): boolean;
   startMonitoring(): Promise<void>;
   isHomeApp(): boolean;
+  canInstallPackages(): boolean;
   requestHomeRole(forcePrompt: boolean): Promise<boolean>;
   releaseDeviceOwner(): Promise<boolean>;
 };
@@ -41,6 +43,7 @@ const unsupported: DevicePolicyModuleType = {
   isDeviceOwner: () => false,
   startMonitoring: async () => undefined,
   isHomeApp: () => false,
+  canInstallPackages: () => false,
   requestHomeRole: async () => false,
   releaseDeviceOwner: async () => false,
 };

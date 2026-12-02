@@ -2,33 +2,44 @@
   "expo": {
     "name": "Ligma Launcher",
     "slug": "ligma-launcher",
-    "version": "1.0.4",
+    "version": "1.0.6",
     "orientation": "portrait",
     "runtimeVersion": {
       "policy": "appVersion"
     },
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
-    "ios": {
-      "supportsTablet": true
-    },
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#101310",
     "android": {
+      "userInterfaceStyle": "dark",
       "package": "com.ligmalauncher.ligma_launcher",
-      "versionCode": 5,
+      "versionCode": 8,
       "permissions": [
         "android.permission.FOREGROUND_SERVICE",
         "android.permission.FOREGROUND_SERVICE_SPECIAL_USE",
-        "android.permission.POST_NOTIFICATIONS"
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.REQUEST_INSTALL_PACKAGES"
       ],
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#101310",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false
     },
+    "ios": {
+      "supportsTablet": true
+    },
     "plugins": [
+      "expo-system-ui",
+      [
+        "expo-navigation-bar",
+        {
+          "enforceContrast": false,
+          "style": "dark"
+        }
+      ],
       "./plugins/withDeviceOwnerLauncher"
     ],
     "web": {
@@ -41,7 +52,8 @@
     },
     "owner": "gustavorfsdev",
     "updates": {
-      "url": "https://u.expo.dev/fdfe1ff4-b6ad-455e-9550-9c63f39db9cb"
+      "url": "https://u.expo.dev/fdfe1ff4-b6ad-455e-9550-9c63f39db9cb",
+      "checkAutomatically": "NEVER"
     }
   }
 }

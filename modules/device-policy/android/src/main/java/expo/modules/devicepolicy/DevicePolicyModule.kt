@@ -29,6 +29,13 @@ class DevicePolicyModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("DevicePolicy")
+    Events("homeIntent")
+
+    OnNewIntent { intent ->
+      if (intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME)) {
+        sendEvent("homeIntent", mapOf("source" to "system"))
+      }
+    }
 
     AsyncFunction("loadConfig") {
       val value = prefs.getString("config", null) ?: return@AsyncFunction null
@@ -116,6 +123,10 @@ class DevicePolicyModule : Module() {
         val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addCategory(Intent.CATEGORY_DEFAULT)
         context().packageManager.resolveActivity(homeIntent, 0)?.activityInfo?.packageName == context().packageName
       }
+    }
+
+    Function("canInstallPackages") {
+      android.os.Build.VERSION.SDK_INT < 26 || context().packageManager.canRequestPackageInstalls()
     }
 
     AsyncFunction("requestHomeRole") { forcePrompt: Boolean ->

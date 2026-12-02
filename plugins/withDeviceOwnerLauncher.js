@@ -8,6 +8,9 @@ module.exports = function withDeviceOwnerLauncher(config) {
     const main = application.activity?.find(activity => activity.$?.['android:name']?.includes('MainActivity'));
     if (!main) return config;
     main.$['android:exported'] = 'true';
+    // Reuse the launcher Activity when Android dispatches HOME again, so the
+    // native module can report the intent to React Native via onNewIntent.
+    main.$['android:launchMode'] = 'singleTask';
     main['intent-filter'] = main['intent-filter'] || [];
     const hasHome = main['intent-filter'].some(filter =>
       filter.action?.some(item => item.$?.['android:name'] === 'android.intent.action.MAIN') &&
