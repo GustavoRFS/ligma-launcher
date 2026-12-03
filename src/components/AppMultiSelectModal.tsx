@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { FlatList, Image, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Check, X } from 'lucide-react-native';
 import type { AppInfo } from '../devicePolicy';
 
 type Props = {
@@ -32,7 +33,7 @@ export default function AppMultiSelectModal({ title = 'Aplicativos do grupo', vi
             <Text style={styles.subtitle}>{selected.size} selecionado{selected.size === 1 ? '' : 's'}</Text>
           </View>
           <Pressable onPress={onCancel} hitSlop={10} accessibilityRole="button" accessibilityLabel="Fechar seleção">
-            <Text style={styles.close}>×</Text>
+            <X size={22} color="#cbd5cd" strokeWidth={2} />
           </Pressable>
         </View>
         <FlatList
@@ -52,7 +53,7 @@ export default function AppMultiSelectModal({ title = 'Aplicativos do grupo', vi
               <Image source={{ uri: item.icon }} style={styles.icon} />
               <Text numberOfLines={1} style={styles.appName}>{item.label}</Text>
               <View style={[styles.check, isSelected && styles.checkSelected]}>
-                {isSelected ? <Text style={styles.checkText}>✓</Text> : null}
+                {isSelected ? <Check size={14} color="#152019" strokeWidth={3} /> : null}
               </View>
             </Pressable>;
           }}
@@ -76,7 +77,6 @@ const styles = StyleSheet.create({
   headerCopy: { flex: 1 },
   title: { color: '#e6eee7', fontSize: 18, fontWeight: '700' },
   subtitle: { color: '#9aa69c', fontSize: 12, marginTop: 3 },
-  close: { color: '#cbd5cd', fontSize: 30, lineHeight: 34, paddingHorizontal: 4 },
   list: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 16, gap: 8 },
   appRow: { minHeight: 64, borderRadius: 13, borderWidth: 1.5, paddingHorizontal: 11, flexDirection: 'row', alignItems: 'center', gap: 12 },
   appRowSelected: { borderColor: '#a5c7ae', backgroundColor: '#202c23' },
@@ -85,7 +85,6 @@ const styles = StyleSheet.create({
   appName: { color: '#e2eae3', fontSize: 14, fontWeight: '500', flex: 1 },
   check: { width: 22, height: 22, borderRadius: 11, borderWidth: 1, borderColor: '#59655b', alignItems: 'center', justifyContent: 'center' },
   checkSelected: { backgroundColor: '#a5c7ae', borderColor: '#a5c7ae' },
-  checkText: { color: '#152019', fontSize: 14, fontWeight: '800', lineHeight: 18 },
   empty: { color: '#9aa69c', fontSize: 13, textAlign: 'center', padding: 24 },
   actions: { flexDirection: 'row', gap: 10, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 22, borderTopWidth: StyleSheet.hairlineWidth, borderColor: '#303a33' },
   cancelButton: { flex: 1, minHeight: 46, borderRadius: 12, borderWidth: 1, borderColor: '#465149', alignItems: 'center', justifyContent: 'center' },
