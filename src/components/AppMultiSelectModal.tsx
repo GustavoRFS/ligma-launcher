@@ -3,6 +3,7 @@ import { FlatList, Image, Modal, Pressable, StyleSheet, Text, View } from 'react
 import type { AppInfo } from '../devicePolicy';
 
 type Props = {
+  title?: string;
   visible: boolean;
   apps: AppInfo[];
   selectedPackages: string[];
@@ -10,7 +11,7 @@ type Props = {
   onSave: (selectedPackages: string[]) => void;
 };
 
-export default function AppMultiSelectModal({ visible, apps, selectedPackages, onCancel, onSave }: Props) {
+export default function AppMultiSelectModal({ title = 'Aplicativos do grupo', visible, apps, selectedPackages, onCancel, onSave }: Props) {
   const [selected, setSelected] = useState(() => new Set(selectedPackages));
 
   const toggle = (packageName: string) => {
@@ -27,7 +28,7 @@ export default function AppMultiSelectModal({ visible, apps, selectedPackages, o
       <View style={styles.sheet}>
         <View style={styles.header}>
           <View style={styles.headerCopy}>
-            <Text style={styles.title}>Aplicativos do grupo</Text>
+            <Text style={styles.title}>{title}</Text>
             <Text style={styles.subtitle}>{selected.size} selecionado{selected.size === 1 ? '' : 's'}</Text>
           </View>
           <Pressable onPress={onCancel} hitSlop={10} accessibilityRole="button" accessibilityLabel="Fechar seleção">

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, AppState, Image, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, AppState, Image, Modal, PanResponder, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { File, Paths } from 'expo-file-system';
@@ -11,6 +11,7 @@ import * as Updates from 'expo-updates';
 import DevicePolicy, { AppInfo, Group, LauncherConfig } from './src/devicePolicy';
 import AppMultiSelectModal from './src/components/AppMultiSelectModal';
 import { useHomeHandler } from './src/hooks/useHomeHandler';
+import Animated, { Easing, interpolate, runOnJS, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { queryCacheMaxAge, queryClient, queryPersister } from './src/queryCache';
 import { ApkRelease, findNewApkRelease } from './src/githubRelease';
 
@@ -48,10 +49,11 @@ function LauncherApp() {
   const apps = appsQuery.data ?? [];
   const usage = usageQuery.data ?? {};
   const [tab, setTab] = useState<Tab>('home');
-  const [settingsTab, setSettingsTab] = useState<'groups' | 'rules'>('groups');
+  const [settingsTab, setSettingsTab] = useState<'favorites' | 'groups' | 'rules'>('groups');
   const [groupName, setGroupName] = useState('');
   const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
   const [editingGroupApps, setEditingGroupApps] = useState<string[]>([]);
+  const [editingFavorites, setEditingFavorites] = useState(false);
   const [updatesBusy, setUpdatesBusy] = useState(false);
   const [apkRelease, setApkRelease] = useState<ApkRelease | null>(null);
   const [apkDownloadBusy, setApkDownloadBusy] = useState(false);
@@ -61,10 +63,67 @@ function LauncherApp() {
   const [search, setSearch] = useState('');
   const [now, setNow] = useState(() => new Date());
   const [isHomeApp, setIsHomeApp] = useState(() => DevicePolicy.isHomeApp());
+  const { height: screenHeight } = useWindowDimensions();
+  const drawerProgress = useSharedValue(0);
+  const appsScrollOffset = useRef(0);
+
+  const closeDrawer = useCallback(() => {
+    drawerProgress.value = withTiming(0, { duration: 230, easing: Easing.out(Easing.cubic) }, finished => {
+      if (finished) runOnJS(setTab)('home');
+    });
+  }, [drawerProgress]);
+
+  useEffect(() => {
+    if (tab === 'apps') {
+      drawerProgress.value = 0;
+      drawerProgress.value = withTiming(1, { duration: 320, easing: Easing.out(Easing.cubic) });
+    }
+  }, [drawerProgress, tab]);
+
+  const drawerAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: interpolate(drawerProgress.value, [0, 1], [screenHeight, 0]) }],
+  }), [screenHeight]);
+  const scrimAnimatedStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(drawerProgress.value, [0, 1], [0, 0.52]),
+  }));
+  const homeUnderlayStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: interpolate(drawerProgress.value, [0, 1], [1, 0.96]) }],
+    opacity: interpolate(drawerProgress.value, [0, 1], [1, 0.66]),
+  }));
+
+  const finishDrawerGesture = useCallback((distance: number, velocity: number) => {
+    if (distance > Math.min(130, screenHeight * 0.22) || velocity > 0.65) {
+      closeDrawer();
+    } else {
+      drawerProgress.value = withTiming(1, { duration: 200, easing: Easing.out(Easing.cubic) });
+    }
+  }, [closeDrawer, drawerProgress, screenHeight]);
+
+  const headerPanResponder = useMemo(() => PanResponder.create({
+    onMoveShouldSetPanResponderCapture: (_event, gesture) => gesture.dy > 10 && gesture.dy > Math.abs(gesture.dx) * 1.15,
+    onPanResponderMove: (_event, gesture) => { drawerProgress.value = Math.max(0, 1 + gesture.dy / screenHeight); },
+    onPanResponderRelease: (_event, gesture) => finishDrawerGesture(gesture.dy, gesture.vy),
+    onPanResponderTerminate: (_event, gesture) => finishDrawerGesture(gesture.dy, gesture.vy),
+  }), [drawerProgress, finishDrawerGesture, screenHeight]);
+
+  const listPanResponder = useMemo(() => PanResponder.create({
+    onMoveShouldSetPanResponderCapture: (_event, gesture) => appsScrollOffset.current <= 1 && gesture.dy > 10 && gesture.dy > Math.abs(gesture.dx) * 1.15,
+    onPanResponderMove: (_event, gesture) => { drawerProgress.value = Math.max(0, 1 + gesture.dy / screenHeight); },
+    onPanResponderRelease: (_event, gesture) => finishDrawerGesture(gesture.dy, gesture.vy),
+    onPanResponderTerminate: (_event, gesture) => finishDrawerGesture(gesture.dy, gesture.vy),
+  }), [drawerProgress, finishDrawerGesture, screenHeight]);
+
+  const homePanResponder = useMemo(() => PanResponder.create({
+    onMoveShouldSetPanResponderCapture: (_event, gesture) => gesture.dy < -28 && Math.abs(gesture.dy) > Math.abs(gesture.dx) * 1.15,
+    onPanResponderTerminationRequest: () => false,
+    onPanResponderRelease: (_event, gesture) => {
+      if (gesture.dy < -70) setTab('apps');
+    },
+  }), []);
 
   useHomeHandler(event => {
     if (event.source === 'back' && event.isHome) event.cancel();
-  }, { isHome: tab === 'home', onHome: () => setTab('home') });
+  }, { isHome: tab === 'home', onHome: () => tab === 'apps' ? closeDrawer() : setTab('home') });
 
   const appMap = useMemo(() => new Map(apps.map(app => [app.packageName, app])), [apps]);
   const filteredApps = useMemo(() => apps.filter(app => app.label.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())), [apps, search]);
@@ -180,10 +239,6 @@ function LauncherApp() {
     await DevicePolicy.saveConfig(next);
     await enforce(next, usage);
   };
-  const toggleFavorite = (pkg: string) => {
-    const favorites = config.favorites.includes(pkg) ? config.favorites.filter(x => x !== pkg) : [...config.favorites, pkg];
-    void save({ ...config, favorites });
-  };
   const openApp = async (pkg: string) => {
     if (await DevicePolicy.isSuspended(pkg)) {
       Alert.alert('App bloqueado', 'Este app atingiu um limite ou está em um horário proibido.');
@@ -271,10 +326,10 @@ function LauncherApp() {
 
   return <SafeAreaView style={styles.safe} edges={['top', 'right', 'bottom', 'left']}>
     <StatusBar style="light" />
-    {tab === 'home' && <View style={styles.homeScreen}>
+    {tab !== 'settings' && <Animated.View style={[styles.homeScreen, homeUnderlayStyle]} {...homePanResponder.panHandlers}>
       <Text style={styles.clock}>{now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</Text>
-      <ScrollView contentContainerStyle={styles.homeApps}>
-        <View style={styles.appGrid}>{config.favorites.map(pkg => <HomeAppIcon key={pkg} app={appMap.get(pkg)} onOpen={() => { void openApp(pkg); }} />)}</View>
+      <ScrollView contentContainerStyle={styles.homeApps} showsVerticalScrollIndicator={false}>
+        <View style={styles.homeFavorites}>{config.favorites.map(pkg => <HomeFavorite key={pkg} app={appMap.get(pkg)} onOpen={() => { void openApp(pkg); }} />)}</View>
       </ScrollView>
       <View style={styles.dock}>
         {!isHomeApp && <Pressable style={styles.setHomeButton} onPress={() => { void requestDefaultLauncher(); }}><Text style={styles.setHomeText}>Definir como launcher padrão</Text></Pressable>}
@@ -282,21 +337,32 @@ function LauncherApp() {
           <Text style={styles.drawerButtonIcon}>⠿</Text>
         </Pressable>
       </View>
-    </View>}
+    </Animated.View>}
 
-    {tab === 'apps' && <View style={styles.flex}>
-      <View style={styles.pageBar}>
-        <Pressable onPress={() => setTab('home')} style={styles.pageAction} accessibilityLabel="Voltar para tela inicial"><Text style={styles.pageActionText}>‹</Text></Pressable>
-        <Text style={styles.pageTitle}>Apps</Text>
-        <Pressable onPress={() => { setSettingsTab('groups'); setTab('settings'); }} style={styles.pageAction} accessibilityLabel="Configurações"><Text style={styles.settingsIcon}>⚙</Text></Pressable>
-      </View>
-      <View style={styles.inputSearch}><TextInput value={search} onChangeText={setSearch} placeholder="Buscar" placeholderTextColor="#858d86" style={styles.searchInput} autoCapitalize="none" autoCorrect={false} /></View>
-      <ScrollView contentContainerStyle={styles.drawerGrid} keyboardShouldPersistTaps="handled"><View style={styles.appGrid}>{filteredApps.map(app => <LauncherTile key={app.packageName} app={app} millis={usage[app.packageName] ?? 0} onOpen={() => { void openApp(app.packageName); }} starred={config.favorites.includes(app.packageName)} onStar={() => toggleFavorite(app.packageName)} />)}</View></ScrollView>
+    {tab === 'apps' && <View pointerEvents="box-none" style={styles.drawerOverlay}>
+      <Animated.View pointerEvents="none" style={[styles.drawerScrim, scrimAnimatedStyle]} />
+      <Pressable accessibilityRole="button" accessibilityLabel="Fechar lista de apps" onPress={closeDrawer} style={StyleSheet.absoluteFill} />
+      <Animated.View style={[styles.drawerSheet, drawerAnimatedStyle]}>
+        <View style={styles.drawerHandleArea} {...headerPanResponder.panHandlers}>
+          <View style={styles.drawerHandle} />
+          <View style={styles.pageBar}>
+            <Pressable onPress={closeDrawer} style={styles.pageAction} accessibilityLabel="Voltar para tela inicial"><Text style={styles.pageActionText}>⌄</Text></Pressable>
+            <Text style={styles.pageTitle}>Apps</Text>
+            <Pressable onPress={() => { setSettingsTab('groups'); setTab('settings'); }} style={styles.pageAction} accessibilityLabel="Configurações"><Text style={styles.settingsIcon}>⚙</Text></Pressable>
+          </View>
+          <View style={styles.inputSearch}><TextInput value={search} onChangeText={setSearch} placeholder="Buscar" placeholderTextColor="#858d86" style={styles.searchInput} autoCapitalize="none" autoCorrect={false} /></View>
+        </View>
+        <View style={styles.drawerListGestureArea} {...listPanResponder.panHandlers}>
+          <ScrollView contentContainerStyle={styles.drawerGrid} keyboardShouldPersistTaps="handled" onScroll={event => { appsScrollOffset.current = event.nativeEvent.contentOffset.y; }} scrollEventThrottle={16}>
+            <View style={styles.appGrid}>{filteredApps.map(app => <LauncherTile key={app.packageName} app={app} millis={usage[app.packageName] ?? 0} onOpen={() => { void openApp(app.packageName); }} />)}</View>
+          </ScrollView>
+        </View>
+      </Animated.View>
     </View>}
 
     {tab === 'settings' && <View style={styles.flex}>
       <View style={styles.pageBar}><Pressable onPress={() => setTab('apps')} style={styles.pageAction} accessibilityLabel="Voltar"><Text style={styles.pageActionText}>‹</Text></Pressable><Text style={styles.pageTitle}>Configurações</Text><View style={styles.pageAction} /></View>
-      <View style={styles.settingsTabs}>{(['groups', 'rules'] as const).map((item, index) => <Pressable key={item} onPress={() => setSettingsTab(item)} style={[styles.settingsTab, settingsTab === item && styles.settingsTabSelected]}><Text style={[styles.settingsTabText, settingsTab === item && styles.settingsTabTextSelected]}>{index === 0 ? 'Grupos' : 'Limites'}</Text></Pressable>)}</View>
+      <View style={styles.settingsTabs}>{(['favorites', 'groups', 'rules'] as const).map(item => <Pressable key={item} onPress={() => setSettingsTab(item)} style={[styles.settingsTab, settingsTab === item && styles.settingsTabSelected]}><Text style={[styles.settingsTabText, settingsTab === item && styles.settingsTabTextSelected]}>{item === 'favorites' ? 'Favoritos' : item === 'groups' ? 'Grupos' : 'Limites'}</Text></Pressable>)}</View>
       <Pressable style={[styles.updateButton, updatesBusy && styles.updateButtonBusy]} onPress={() => { void checkAndInstallUpdate(); }} disabled={updatesBusy} accessibilityRole="button">
         {updatesBusy ? <ActivityIndicator size="small" color="#152019" /> : null}
         <Text style={styles.updateButtonText}>{updatesBusy ? 'Verificando e instalando…' : 'Verificar atualizações'}</Text>
@@ -318,6 +384,24 @@ function LauncherApp() {
       </View>
       {!DevicePolicy.isUsageAccessGranted() ? <Pressable style={styles.permissionButton} onPress={() => DevicePolicy.openUsageAccessSettings()}><Text style={styles.permissionText}>Ativar acesso ao uso</Text></Pressable> : null}
       {DevicePolicy.isDeviceOwner() ? <Pressable style={styles.permissionButton} onPress={() => Alert.alert('Desativar administração?', 'Isso libera os apps suspensos e remove o Device Owner deste aparelho.', [{ text: 'Cancelar', style: 'cancel' }, { text: 'Desativar', style: 'destructive', onPress: () => { void DevicePolicy.releaseDeviceOwner().then(refresh); } }])}><Text style={styles.permissionText}>Desativar Device Owner</Text></Pressable> : null}
+      {settingsTab === 'favorites' && <ScrollView contentContainerStyle={styles.content}>
+        <View style={styles.groupHeader}>
+          <View style={styles.groupHeaderCopy}><Text style={styles.groupTitle}>Apps favoritos</Text><Text style={styles.muted}>{config.favorites.length} selecionado{config.favorites.length === 1 ? '' : 's'}</Text></View>
+          <Pressable style={styles.editAppsButton} onPress={() => setEditingFavorites(true)} accessibilityRole="button"><Text style={styles.editAppsText}>Editar lista</Text></Pressable>
+        </View>
+        <View style={styles.groupAppsList}>
+          {config.favorites.map((pkg, index) => {
+            const app = appMap.get(pkg);
+            if (!app) return null;
+            return <View key={pkg} style={styles.groupAppRow}>
+              <Image source={{ uri: app.icon }} style={styles.groupAppIcon} />
+              <Text style={styles.groupAppName} numberOfLines={1}>{app.label}</Text>
+              <Text style={styles.favoriteOrder}>{index + 1}</Text>
+            </View>;
+          })}
+          {config.favorites.length === 0 ? <Text style={styles.muted}>Nenhum favorito selecionado.</Text> : null}
+        </View>
+      </ScrollView>}
       {settingsTab === 'groups' && <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <View style={styles.newGroup}><TextInput style={[styles.input, styles.newGroupInput]} placeholder="Nome do grupo" value={groupName} onChangeText={setGroupName} /><Pressable style={styles.addButton} onPress={addGroup}><Text style={styles.addText}>Criar</Text></Pressable></View>
         {config.groups.map(group => <View key={group.id} style={styles.card}>
@@ -361,6 +445,18 @@ function LauncherApp() {
           setEditingGroupId(null);
         }}
       />
+      <AppMultiSelectModal
+        key={editingFavorites ? 'favorites-open' : 'favorites-closed'}
+        title="Apps favoritos"
+        visible={tab === 'settings' && editingFavorites}
+        apps={apps}
+        selectedPackages={config.favorites}
+        onCancel={() => setEditingFavorites(false)}
+        onSave={selectedPackages => {
+          void save({ ...config, favorites: selectedPackages });
+          setEditingFavorites(false);
+        }}
+      />
     </View>}
     <Modal visible={apkRelease !== null} transparent animationType="fade" onRequestClose={() => setApkRelease(null)}>
       <View style={styles.modalBackdrop}>
@@ -381,15 +477,14 @@ function LauncherApp() {
   </SafeAreaView>;
 }
 
-function HomeAppIcon({ app, onOpen }: { app?: AppInfo; onOpen: () => void }) {
+function HomeFavorite({ app, onOpen }: { app?: AppInfo; onOpen: () => void }) {
   if (!app) return null;
-  return <Pressable style={styles.homeApp} onPress={onOpen} accessibilityRole="button" accessibilityLabel={`Abrir ${app.label}`}>
-    <Image source={{ uri: app.icon }} style={styles.homeAppImage} />
-    <Text style={styles.homeAppLabel} numberOfLines={1}>{app.label}</Text>
+  return <Pressable style={styles.homeFavorite} onPress={onOpen} accessibilityRole="button" accessibilityLabel={`Abrir ${app.label}`}>
+    <Text style={styles.homeFavoriteLabel} numberOfLines={1}>{app.label}</Text>
   </Pressable>;
 }
 
-function LauncherTile({ app, millis, starred, onStar, onOpen }: { app?: AppInfo; millis: number; starred: boolean; onStar: () => void; onOpen: () => void }) {
+function LauncherTile({ app, millis, onOpen }: { app?: AppInfo; millis: number; onOpen: () => void }) {
   if (!app) return null;
   return <View style={styles.tile}>
     <Pressable style={styles.tileOpen} onPress={onOpen} accessibilityRole="button" accessibilityLabel={`Abrir ${app.label}`}>
@@ -397,7 +492,6 @@ function LauncherTile({ app, millis, starred, onStar, onOpen }: { app?: AppInfo;
       <Text style={styles.tileName} numberOfLines={1}>{app.label}</Text>
       <Text style={styles.tileUsage}>{formatTime(millis)}</Text>
     </Pressable>
-    <Pressable style={styles.tileStar} onPress={onStar} hitSlop={10} accessibilityLabel={starred ? 'Remover dos favoritos' : 'Adicionar aos favoritos'}><Text style={styles.star}>{starred ? '★' : '☆'}</Text></Pressable>
   </View>;
 }
 
@@ -409,10 +503,10 @@ function localDateKey(date: Date) {
 const styles = StyleSheet.create({
   modalBackdrop: { flex: 1, justifyContent: 'center', padding: 24, backgroundColor: 'rgba(0,0,0,0.68)' }, updateModal: { padding: 20, borderRadius: 18, backgroundColor: '#1a201c', borderWidth: 1, borderColor: '#38443b' }, modalTitle: { color: '#e6eee7', fontSize: 19, fontWeight: '700' }, modalVersion: { marginTop: 8, color: '#a5c7ae', fontSize: 13, fontWeight: '600' }, modalCopy: { marginTop: 12, color: '#b8c2ba', fontSize: 13, lineHeight: 20 }, downloadProgress: { marginTop: 14, color: '#a5c7ae', fontSize: 12 }, installButton: { minHeight: 46, marginTop: 20, borderRadius: 11, backgroundColor: '#a5c7ae', alignItems: 'center', justifyContent: 'center' }, installButtonBusy: { opacity: 0.7 }, installButtonText: { color: '#152019', fontSize: 14, fontWeight: '700' }, modalCancel: { minHeight: 42, marginTop: 6, alignItems: 'center', justifyContent: 'center' }, modalCancelText: { color: '#b8c2ba', fontSize: 13, fontWeight: '600' },
   safe: { flex: 1, backgroundColor: '#101310' }, flex: { flex: 1 }, loading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  homeScreen: { flex: 1, backgroundColor: '#101310', alignItems: 'center' }, clock: { color: '#edf2ed', fontSize: 62, fontWeight: '300', letterSpacing: -2, fontVariant: ['tabular-nums'], marginTop: 48 }, homeApps: { flexGrow: 1, width: '100%', paddingHorizontal: 14, paddingTop: 50, paddingBottom: 16 }, appGrid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 18 }, homeApp: { width: '25%', alignItems: 'center', paddingVertical: 8 }, homeAppImage: { width: 58, height: 58, borderRadius: 17 }, homeAppLabel: { maxWidth: '94%', marginTop: 5, color: '#dce5de', fontSize: 11, textAlign: 'center' },
+  homeScreen: { flex: 1, backgroundColor: '#101310', alignItems: 'center' }, drawerOverlay: { ...StyleSheet.absoluteFill, overflow: 'hidden', zIndex: 5 }, drawerScrim: { ...StyleSheet.absoluteFill, backgroundColor: '#000000' }, drawerSheet: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: '#101310', borderTopLeftRadius: 24, borderTopRightRadius: 24, overflow: 'hidden' }, drawerHandleArea: { paddingTop: 8, paddingBottom: 8, backgroundColor: '#101310' }, drawerHandle: { alignSelf: 'center', width: 38, height: 4, borderRadius: 2, backgroundColor: '#59645b', marginBottom: 2 }, drawerListGestureArea: { flex: 1 }, clock: { color: '#edf2ed', fontSize: 62, fontWeight: '300', letterSpacing: -2, fontVariant: ['tabular-nums'], marginTop: 48 }, homeApps: { flexGrow: 1, width: '100%', paddingHorizontal: 24, paddingTop: 36, paddingBottom: 16 }, homeFavorites: { width: '100%', gap: 2 }, homeFavorite: { minHeight: 52, justifyContent: 'center', paddingHorizontal: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#303a33' }, homeFavoriteLabel: { color: '#e2eae3', fontSize: 16, fontWeight: '500' }, appGrid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 18 }, favoriteOrder: { width: 24, color: '#8d998f', fontSize: 12, textAlign: 'right' },
   dock: { minHeight: 74, width: '100%', flexDirection: 'row', justifyContent: 'center', alignItems: 'center', paddingHorizontal: 22, paddingBottom: 5, gap: 20 }, setHomeButton: { borderRadius: 20, paddingHorizontal: 16, paddingVertical: 10, backgroundColor: '#252d27' }, setHomeText: { color: '#dce7de', fontSize: 12, fontWeight: '600' }, drawerButton: { width: 54, height: 54, borderRadius: 27, alignItems: 'center', justifyContent: 'center', backgroundColor: '#252d27' }, drawerButtonIcon: { color: '#dce7de', fontSize: 30, lineHeight: 34 },
   pageBar: { minHeight: 54, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 14 }, pageTitle: { color: '#e6eee7', fontSize: 18, fontWeight: '600' }, pageAction: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center' }, pageActionText: { color: '#dce7de', fontSize: 34, lineHeight: 38 }, settingsIcon: { color: '#dce7de', fontSize: 20 }, inputSearch: { height: 44, backgroundColor: '#202722', borderRadius: 12, marginHorizontal: 18, marginTop: 6, paddingHorizontal: 14 }, searchInput: { flex: 1, color: '#e6eee7', fontSize: 14, paddingVertical: 8 }, drawerGrid: { paddingHorizontal: 10, paddingTop: 18, paddingBottom: 24 },
-  tile: { width: '25%', minHeight: 98, alignItems: 'center', position: 'relative', paddingTop: 3 }, tileOpen: { alignItems: 'center', width: '100%' }, appIcon: { width: 54, height: 54, borderRadius: 16 }, tileName: { maxWidth: '94%', marginTop: 6, color: '#e1e9e2', fontSize: 11, fontWeight: '600', textAlign: 'center' }, tileUsage: { color: '#9aa69c', fontSize: 9, marginTop: 2 }, tileStar: { position: 'absolute', top: -3, right: 6, width: 24, height: 24, alignItems: 'center', justifyContent: 'center' }, star: { fontSize: 17, color: '#a5c7ae' },
+  tile: { width: '25%', minHeight: 98, alignItems: 'center', position: 'relative', paddingTop: 3 }, tileOpen: { alignItems: 'center', width: '100%' }, appIcon: { width: 54, height: 54, borderRadius: 16 }, tileName: { maxWidth: '94%', marginTop: 6, color: '#e1e9e2', fontSize: 11, fontWeight: '600', textAlign: 'center' }, tileUsage: { color: '#9aa69c', fontSize: 9, marginTop: 2 },
   settingsTabs: { flexDirection: 'row', justifyContent: 'center', gap: 8, paddingVertical: 8 }, settingsTab: { paddingHorizontal: 18, paddingVertical: 8, borderRadius: 20, backgroundColor: '#202722' }, settingsTabSelected: { backgroundColor: '#2d4132' }, settingsTabText: { color: '#a4aea6', fontSize: 12 }, settingsTabTextSelected: { color: '#d8ecdc', fontWeight: '700' }, updateButton: { minHeight: 44, marginHorizontal: 18, marginTop: 4, marginBottom: 6, borderRadius: 11, backgroundColor: '#a5c7ae', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9 }, updateButtonBusy: { opacity: 0.75 }, updateButtonText: { color: '#152019', fontSize: 13, fontWeight: '700' }, versionCard: { marginHorizontal: 18, marginBottom: 4, paddingHorizontal: 13, paddingVertical: 11, backgroundColor: '#1a201c', borderWidth: 1, borderColor: '#303a33', borderRadius: 11 }, versionRow: { minHeight: 27, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }, versionLabel: { color: '#9aa69c', fontSize: 12 }, versionValue: { color: '#e2eae3', fontSize: 12, fontWeight: '600', flexShrink: 1, textAlign: 'right' }, bundleDetails: { flex: 1, alignItems: 'flex-end', gap: 2 }, versionNote: { color: '#9aa69c', fontSize: 10 }, versionDivider: { height: StyleSheet.hairlineWidth, backgroundColor: '#303a33', marginVertical: 5 }, runtimeNote: { marginTop: 7, color: '#89958b', fontSize: 10 }, permissionButton: { marginHorizontal: 18, marginTop: 6, paddingHorizontal: 13, paddingVertical: 11, borderRadius: 10, backgroundColor: '#252d27' }, permissionText: { color: '#dce7de', fontSize: 12, fontWeight: '600' },
   content: { paddingHorizontal: 18, paddingTop: 12, paddingBottom: 24 }, newGroup: { flexDirection: 'row', gap: 8, marginBottom: 14 }, input: { minHeight: 42, paddingHorizontal: 12, borderWidth: 1, borderColor: '#354038', borderRadius: 10, color: '#e5ece6', backgroundColor: '#1a201c' }, newGroupInput: { flex: 1 }, addButton: { backgroundColor: '#a5c7ae', borderRadius: 10, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16 }, addText: { color: '#152019', fontWeight: '600' }, card: { backgroundColor: '#1a201c', borderRadius: 14, padding: 14, marginBottom: 14, borderWidth: 1, borderColor: '#303a33' }, groupHeader: { flexDirection: 'row', alignItems: 'center', gap: 8 }, groupHeaderCopy: { flex: 1 }, editAppsButton: { borderWidth: 1, borderColor: '#536658', borderRadius: 9, paddingHorizontal: 11, paddingVertical: 8 }, editAppsText: { color: '#b9d9c1', fontSize: 12, fontWeight: '600' }, groupAppsList: { gap: 8, marginTop: 14 }, groupAppRow: { flexDirection: 'row', alignItems: 'center', gap: 9, minHeight: 42 }, groupAppIcon: { width: 32, height: 32, borderRadius: 9 }, groupAppName: { flex: 1, color: '#e2eae3', fontSize: 12, fontWeight: '500' }, groupLimitInput: { width: 78, minHeight: 36, textAlign: 'center', borderWidth: 1, borderColor: '#354038', borderRadius: 9, color: '#e5ece6', fontSize: 11 }, label: { color: '#a4aea6', fontSize: 12, fontWeight: '600', marginTop: 14, marginBottom: 6 }, timeRow: { flexDirection: 'row', alignItems: 'center', gap: 8 }, timeInput: { width: 84, minHeight: 40, textAlign: 'center', borderWidth: 1, borderColor: '#354038', borderRadius: 10, color: '#e5ece6' }, delete: { color: '#e08e86', fontSize: 12, marginTop: 14 }, ruleCard: { backgroundColor: '#1a201c', borderRadius: 12, padding: 12, marginTop: 10 }, ruleRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: '#303a33' }, ruleApp: { flex: 1 }, appName: { color: '#e2eae3', fontSize: 13, fontWeight: '600' }, muted: { color: '#9aa69c', fontSize: 12, lineHeight: 18 }, groupTitle: { fontSize: 15, fontWeight: '700', color: '#e2eae3', marginBottom: 2 }, limitInput: { width: 82, textAlign: 'center', minHeight: 40, borderWidth: 1, borderColor: '#354038', borderRadius: 9, color: '#e5ece6' },
 });
