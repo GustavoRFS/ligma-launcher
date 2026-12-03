@@ -79,8 +79,9 @@ class DevicePolicyModule : Module() {
       val start = calendar.timeInMillis
       val end = System.currentTimeMillis()
       val service = context().getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
-      service.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, start, end)
-        .associate { it.packageName to it.totalTimeInForeground }
+      (service.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, start, end) ?: emptyList())
+        .groupBy { it.packageName }
+        .mapValues { (_, entries) -> entries.sumOf { it.totalTimeInForeground } }
     }
 
     AsyncFunction("setSuspendedPackages") { requested: List<String> ->
@@ -88,18 +89,21 @@ class DevicePolicyModule : Module() {
       val safe = requested.distinct().filter { it != context().packageName }
       val previous = prefs.getStringSet("suspended", emptySet()).orEmpty()
       val remove = previous - safe.toSet()
-      if (remove.isNotEmpty()) dpm().setPackagesSuspended(admin(), remove.toTypedArray(), false)
-      val failed = if (safe.isNotEmpty()) dpm().setPackagesSuspended(admin(), safe.toTypedArray(), true).toSet() else emptySet()
-      prefs.edit().putStringSet("suspended", safe.filterNot { it in failed }.toSet()).apply()
+      val failedToResume = if (remove.isNotEmpty()) dpm().setPackagesSuspended(admin(), remove.toTypedArray(), false).toSet() else emptySet()
+      val failedToSuspend = if (safe.isNotEmpty()) dpm().setPackagesSuspended(admin(), safe.toTypedArray(), true).toSet() else emptySet()
+      val failed = failedToResume + failedToSuspend
+      val actuallySuspended = (safe - failedToSuspend) + (remove intersect failedToResume)
+      prefs.edit().putStringSet("suspended", actuallySuspended).apply()
       failed.toList()
     }
 
     AsyncFunction("isSuspended") { packageName: String ->
       if (!dpm().isDeviceOwnerApp(context().packageName)) return@AsyncFunction false
-      runCatching { dpm().isPackageSuspended(admin(), packageName) }.getOrDefault(false)
+      dpm().isPackageSuspended(admin(), packageName)
     }
 
     AsyncFunction("launchApp") { packageName: String ->
+      if (dpm().isDeviceOwnerApp(context().packageName) && dpm().isPackageSuspended(admin(), packageName)) return@AsyncFunction false
       val intent = context().packageManager.getLaunchIntentForPackage(packageName) ?: return@AsyncFunction false
       intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
       context().startActivity(intent)

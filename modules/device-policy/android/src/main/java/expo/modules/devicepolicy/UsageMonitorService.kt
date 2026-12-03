@@ -13,13 +13,17 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.app.admin.DevicePolicyManager
+import android.util.Log
 import org.json.JSONObject
 import java.util.Calendar
 
 class UsageMonitorService : Service() {
   private val handler = Handler(Looper.getMainLooper())
   private val tick = object : Runnable {
-    override fun run() { runCatching { enforce() }; handler.postDelayed(this, 15_000L) }
+    override fun run() {
+      runCatching { enforce() }.onFailure { Log.e(TAG, "Falha ao aplicar limites de uso", it) }
+      handler.postDelayed(this, 15_000L)
+    }
   }
 
   @Suppress("DEPRECATION")
@@ -47,8 +51,8 @@ class UsageMonitorService : Service() {
     val now = System.currentTimeMillis()
     val calendar = Calendar.getInstance().apply { set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0) }
     val start = calendar.timeInMillis
-    val stats = (getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager).queryUsageStats(UsageStatsManager.INTERVAL_DAILY, start, now)
-    val usage = stats.associate { it.packageName to it.totalTimeInForeground }
+    val stats = (getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager).queryUsageStats(UsageStatsManager.INTERVAL_DAILY, start, now).orEmpty()
+    val usage = stats.groupBy { it.packageName }.mapValues { (_, entries) -> entries.sumOf { it.totalTimeInForeground } }
     val blocked = mutableSetOf<String>()
     val appLimits = root.optJSONObject("appLimits") ?: JSONObject()
     appLimits.keys().forEach { pkg -> if (usage.getOrDefault(pkg, 0L) >= appLimits.optLong(pkg) * 60_000L && appLimits.optLong(pkg) > 0) blocked.add(pkg) }
@@ -81,8 +85,14 @@ class UsageMonitorService : Service() {
     blocked.remove(packageName)
     val previous = prefs.getStringSet("suspended", emptySet()).orEmpty()
     val toResume = previous - blocked
-    if (toResume.isNotEmpty()) policy.setPackagesSuspended(admin, toResume.toTypedArray(), false)
-    if (blocked.isNotEmpty()) policy.setPackagesSuspended(admin, blocked.toTypedArray(), true)
-    prefs.edit().putStringSet("suspended", blocked).apply()
+    val failedToResume = if (toResume.isNotEmpty()) policy.setPackagesSuspended(admin, toResume.toTypedArray(), false).toSet() else emptySet()
+    val failedToSuspend = if (blocked.isNotEmpty()) policy.setPackagesSuspended(admin, blocked.toTypedArray(), true).toSet() else emptySet()
+    if (failedToResume.isNotEmpty() || failedToSuspend.isNotEmpty()) {
+      Log.w(TAG, "Android recusou alterações de suspensão. Retomada recusada=$failedToResume; suspensão recusada=$failedToSuspend")
+    }
+    val actuallySuspended = (blocked - failedToSuspend) + (toResume intersect failedToResume)
+    prefs.edit().putStringSet("suspended", actuallySuspended).apply()
   }
+
+  companion object { private const val TAG = "UsageMonitorService" }
 }
