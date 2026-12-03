@@ -93,7 +93,7 @@ class DevicePolicyModule : Module() {
       val failedToSuspend = if (safe.isNotEmpty()) dpm().setPackagesSuspended(admin(), safe.toTypedArray(), true).toSet() else emptySet()
       val failed = failedToResume + failedToSuspend
       val actuallySuspended = (safe - failedToSuspend) + (remove intersect failedToResume)
-      prefs.edit().putStringSet("suspended", actuallySuspended).apply()
+      prefs.edit().putStringSet("suspended", actuallySuspended.toSet()).apply()
       failed.toList()
     }
 
