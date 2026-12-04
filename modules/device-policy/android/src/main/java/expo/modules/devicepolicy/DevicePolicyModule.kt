@@ -9,7 +9,10 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.ActivityNotFoundException
 import android.content.pm.LauncherApps
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.util.Base64
 import android.os.Process
 import android.os.UserHandle
@@ -108,6 +111,27 @@ class DevicePolicyModule : Module() {
       intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
       context().startActivity(intent)
       true
+    }
+
+    Function("isVpnActive") {
+      val connectivity = context().getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+      connectivity.allNetworks.any { network ->
+        connectivity.getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+      }
+    }
+
+    AsyncFunction("setTailscaleVpn") { connect: Boolean ->
+      val action = if (connect) "com.tailscale.ipn.CONNECT_VPN" else "com.tailscale.ipn.DISCONNECT_VPN"
+      val intent = Intent(action).apply {
+        setClassName("com.tailscale.ipn", "com.tailscale.ipn.AutomationActivity")
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      }
+      try {
+        context().startActivity(intent)
+        true
+      } catch (_: ActivityNotFoundException) {
+        false
+      }
     }
 
     AsyncFunction("openUsageAccessSettings") {

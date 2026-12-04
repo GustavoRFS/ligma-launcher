@@ -20,6 +20,8 @@ type DevicePolicyModuleType = {
   setSuspendedPackages(packages: string[]): Promise<string[]>;
   isSuspended(packageName: string): Promise<boolean>;
   launchApp(packageName: string): Promise<boolean>;
+  isVpnActive(): boolean;
+  setTailscaleVpn(connect: boolean): Promise<boolean>;
   openUsageAccessSettings(): Promise<void>;
   isUsageAccessGranted(): boolean;
   isDeviceOwner(): boolean;
@@ -38,6 +40,8 @@ const unsupported: DevicePolicyModuleType = {
   setSuspendedPackages: async () => [],
   isSuspended: async () => false,
   launchApp: async () => false,
+  isVpnActive: () => false,
+  setTailscaleVpn: async () => false,
   openUsageAccessSettings: async () => undefined,
   isUsageAccessGranted: () => false,
   isDeviceOwner: () => false,

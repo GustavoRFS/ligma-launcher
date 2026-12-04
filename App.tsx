@@ -8,7 +8,7 @@ import { focusManager, useQuery, useQueryClient } from '@tanstack/react-query';
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client';
 import Constants from 'expo-constants';
 import * as Updates from 'expo-updates';
-import { ChevronDown, ChevronLeft, Grid3X3, MessageCircle, Phone, Settings } from 'lucide-react-native';
+import { ChevronDown, ChevronLeft, Grid3X3, MessageCircle, Phone, Settings, Shield } from 'lucide-react-native';
 import DevicePolicy, { AppInfo, Group, LauncherConfig } from './src/devicePolicy';
 import AppMultiSelectModal from './src/components/AppMultiSelectModal';
 import { useHomeHandler } from './src/hooks/useHomeHandler';
@@ -47,6 +47,14 @@ function LauncherApp() {
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
   });
+  const vpnQuery = useQuery({
+    queryKey: ['vpnActive'],
+    queryFn: () => DevicePolicy.isVpnActive(),
+    staleTime: 0,
+    refetchInterval: 5_000,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: true,
+  });
   const config = configQuery.data ?? emptyConfig;
   const apps = appsQuery.data ?? [];
   const usage = usageQuery.data ?? {};
@@ -60,6 +68,7 @@ function LauncherApp() {
   const [apkRelease, setApkRelease] = useState<ApkRelease | null>(null);
   const [apkDownloadBusy, setApkDownloadBusy] = useState(false);
   const [apkDownloadProgress, setApkDownloadProgress] = useState(0);
+  const [vpnActionBusy, setVpnActionBusy] = useState(false);
   const updateCheckInProgress = useRef(false);
   const lastAutomaticUpdateCheck = useRef(0);
   const [search, setSearch] = useState('');
@@ -267,6 +276,23 @@ function LauncherApp() {
       Alert.alert('Não foi possível abrir as mensagens', String(error));
     }
   };
+  const toggleVpn = async () => {
+    if (vpnActionBusy) return;
+    setVpnActionBusy(true);
+    try {
+      const vpnActive = await DevicePolicy.isVpnActive();
+      const launched = await DevicePolicy.setTailscaleVpn(!vpnActive);
+      if (!launched) {
+        Alert.alert('Tailscale não encontrado', 'Instale o app Tailscale para controlar a VPN pelo launcher.');
+        return;
+      }
+      await query.invalidateQueries({ queryKey: ['vpnActive'] });
+    } catch (error) {
+      Alert.alert('Não foi possível alternar a VPN', String(error));
+    } finally {
+      setVpnActionBusy(false);
+    }
+  };
   const requestDefaultLauncher = async () => {
     try {
       setIsHomeApp(await DevicePolicy.requestHomeRole(true));
@@ -357,6 +383,7 @@ function LauncherApp() {
           <Pressable style={styles.dockShortcut} onPress={() => { void openPhone(); }} accessibilityRole="button" accessibilityLabel="Abrir telefone"><Phone size={24} color="#dce7de" strokeWidth={2} /></Pressable>
           <Pressable style={styles.drawerButton} onPress={() => setTab('apps')} accessibilityRole="button" accessibilityLabel="Abrir todos os apps"><Grid3X3 size={24} color="#dce7de" strokeWidth={2} /></Pressable>
           <Pressable style={styles.dockShortcut} onPress={() => { void openMessages(); }} accessibilityRole="button" accessibilityLabel="Abrir mensagens"><MessageCircle size={24} color="#dce7de" strokeWidth={2} /></Pressable>
+          <Pressable style={[styles.dockShortcut, vpnQuery.data && styles.vpnConnected, vpnActionBusy && styles.vpnBusy]} onPress={() => { void toggleVpn(); }} disabled={vpnActionBusy} accessibilityRole="switch" accessibilityLabel={vpnQuery.data ? 'Desconectar Tailscale VPN' : 'Conectar Tailscale VPN'} accessibilityState={{ checked: vpnQuery.data ?? false, disabled: vpnActionBusy }}><Shield size={24} color={vpnQuery.data ? '#a5c7ae' : '#dce7de'} strokeWidth={2} /></Pressable>
         </View>
         {!isHomeApp && <Pressable style={styles.setHomeButton} onPress={() => { void requestDefaultLauncher(); }}><Text style={styles.setHomeText}>Definir como launcher padrão</Text></Pressable>}
       </View>
@@ -534,7 +561,7 @@ const styles = StyleSheet.create({
   modalBackdrop: { flex: 1, justifyContent: 'center', padding: 24, backgroundColor: 'rgba(0,0,0,0.68)' }, updateModal: { padding: 20, borderRadius: 18, backgroundColor: '#1a201c', borderWidth: 1, borderColor: '#38443b' }, modalTitle: { color: '#e6eee7', fontSize: 19, fontWeight: '700' }, modalVersion: { marginTop: 8, color: '#a5c7ae', fontSize: 13, fontWeight: '600' }, modalCopy: { marginTop: 12, color: '#b8c2ba', fontSize: 13, lineHeight: 20 }, downloadProgress: { marginTop: 14, color: '#a5c7ae', fontSize: 12 }, installButton: { minHeight: 46, marginTop: 20, borderRadius: 11, backgroundColor: '#a5c7ae', alignItems: 'center', justifyContent: 'center' }, installButtonBusy: { opacity: 0.7 }, installButtonText: { color: '#152019', fontSize: 14, fontWeight: '700' }, modalCancel: { minHeight: 42, marginTop: 6, alignItems: 'center', justifyContent: 'center' }, modalCancelText: { color: '#b8c2ba', fontSize: 13, fontWeight: '600' },
   safe: { flex: 1, backgroundColor: '#101310' }, flex: { flex: 1 }, loading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   homeScreen: { flex: 1, backgroundColor: '#101310', alignItems: 'center' }, drawerOverlay: { ...StyleSheet.absoluteFill, overflow: 'hidden', zIndex: 5 }, drawerScrim: { ...StyleSheet.absoluteFill, backgroundColor: '#000000' }, drawerSheet: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: '#101310', borderTopLeftRadius: 24, borderTopRightRadius: 24, overflow: 'hidden' }, drawerHandleArea: { paddingTop: 8, paddingBottom: 8, backgroundColor: '#101310' }, drawerHandle: { alignSelf: 'center', width: 38, height: 4, borderRadius: 2, backgroundColor: '#59645b', marginBottom: 2 }, drawerListGestureArea: { flex: 1 }, clock: { color: '#edf2ed', fontSize: 62, fontWeight: '300', letterSpacing: -2, fontVariant: ['tabular-nums'], marginTop: 48 }, homeApps: { flexGrow: 1, width: '100%', paddingHorizontal: 24, paddingTop: 36, paddingBottom: 16 }, homeFavorites: { width: '100%', gap: 2 }, homeFavorite: { minHeight: 52, justifyContent: 'center', paddingHorizontal: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#303a33' }, homeFavoriteLabel: { color: '#e2eae3', fontSize: 16, fontWeight: '500' }, appGrid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 18 }, favoriteOrder: { width: 24, color: '#8d998f', fontSize: 12, textAlign: 'right' },
-  dock: { minHeight: 78, width: '100%', alignItems: 'center', justifyContent: 'flex-end', paddingHorizontal: 22, paddingBottom: 5, gap: 4 }, dockActions: { minHeight: 62, width: '100%', flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 18 }, dockShortcut: { width: 54, height: 54, borderRadius: 27, alignItems: 'center', justifyContent: 'center', backgroundColor: '#252d27' }, setHomeButton: { borderRadius: 20, paddingHorizontal: 16, paddingVertical: 8, backgroundColor: '#252d27' }, setHomeText: { color: '#dce7de', fontSize: 12, fontWeight: '600' }, drawerButton: { width: 54, height: 54, borderRadius: 27, alignItems: 'center', justifyContent: 'center', backgroundColor: '#252d27' },
+  dock: { minHeight: 78, width: '100%', alignItems: 'center', justifyContent: 'flex-end', paddingHorizontal: 22, paddingBottom: 5, gap: 4 }, dockActions: { minHeight: 62, width: '100%', flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 14 }, dockShortcut: { width: 54, height: 54, borderRadius: 27, alignItems: 'center', justifyContent: 'center', backgroundColor: '#252d27' }, vpnConnected: { backgroundColor: '#2d4132' }, vpnBusy: { opacity: 0.55 }, setHomeButton: { borderRadius: 20, paddingHorizontal: 16, paddingVertical: 8, backgroundColor: '#252d27' }, setHomeText: { color: '#dce7de', fontSize: 12, fontWeight: '600' }, drawerButton: { width: 54, height: 54, borderRadius: 27, alignItems: 'center', justifyContent: 'center', backgroundColor: '#252d27' },
   pageBar: { minHeight: 54, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 14 }, pageTitle: { color: '#e6eee7', fontSize: 18, fontWeight: '600' }, pageAction: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center' }, inputSearch: { height: 44, backgroundColor: '#202722', borderRadius: 12, marginHorizontal: 18, marginTop: 6, paddingHorizontal: 14 }, searchInput: { flex: 1, color: '#e6eee7', fontSize: 14, paddingVertical: 8 }, drawerGrid: { paddingHorizontal: 10, paddingTop: 18, paddingBottom: 24 },
   tile: { width: '25%', minHeight: 98, alignItems: 'center', position: 'relative', paddingTop: 3 }, tileOpen: { alignItems: 'center', width: '100%' }, appIcon: { width: 54, height: 54, borderRadius: 16 }, tileName: { maxWidth: '94%', marginTop: 6, color: '#e1e9e2', fontSize: 11, fontWeight: '600', textAlign: 'center' }, tileUsage: { color: '#9aa69c', fontSize: 9, marginTop: 2 },
   settingsTabs: { flexDirection: 'row', justifyContent: 'center', gap: 8, paddingVertical: 8 }, settingsTab: { paddingHorizontal: 18, paddingVertical: 8, borderRadius: 20, backgroundColor: '#202722' }, settingsTabSelected: { backgroundColor: '#2d4132' }, settingsTabText: { color: '#a4aea6', fontSize: 12 }, settingsTabTextSelected: { color: '#d8ecdc', fontWeight: '700' }, updateButton: { minHeight: 44, marginHorizontal: 18, marginTop: 4, marginBottom: 6, borderRadius: 11, backgroundColor: '#a5c7ae', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9 }, updateButtonBusy: { opacity: 0.75 }, updateButtonText: { color: '#152019', fontSize: 13, fontWeight: '700' }, versionCard: { marginHorizontal: 18, marginBottom: 4, paddingHorizontal: 13, paddingVertical: 11, backgroundColor: '#1a201c', borderWidth: 1, borderColor: '#303a33', borderRadius: 11 }, enforcementCard: { marginHorizontal: 18, marginTop: 6, paddingHorizontal: 13, paddingVertical: 10, borderRadius: 11, backgroundColor: '#1a201c', borderWidth: 1, borderColor: '#303a33', gap: 4 }, enforcementTitle: { color: '#dce7de', fontSize: 12, fontWeight: '700' }, enforcementCopy: { color: '#a4aea6', fontSize: 11, lineHeight: 16 }, versionRow: { minHeight: 27, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }, versionLabel: { color: '#9aa69c', fontSize: 12 }, versionValue: { color: '#e2eae3', fontSize: 12, fontWeight: '600', flexShrink: 1, textAlign: 'right' }, bundleDetails: { flex: 1, alignItems: 'flex-end', gap: 2 }, versionNote: { color: '#9aa69c', fontSize: 10 }, versionDivider: { height: StyleSheet.hairlineWidth, backgroundColor: '#303a33', marginVertical: 5 }, runtimeNote: { marginTop: 7, color: '#89958b', fontSize: 10 }, permissionButton: { marginHorizontal: 18, marginTop: 6, paddingHorizontal: 13, paddingVertical: 11, borderRadius: 10, backgroundColor: '#252d27' }, permissionText: { color: '#dce7de', fontSize: 12, fontWeight: '600' },
