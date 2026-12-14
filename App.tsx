@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, AppState, Image, Modal, PanResponder, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Alert, AppState, Image, Modal, PanResponder, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { File, Paths } from 'expo-file-system';
@@ -70,6 +70,7 @@ function LauncherApp() {
   const [apkDownloadProgress, setApkDownloadProgress] = useState(0);
   const [vpnActionBusy, setVpnActionBusy] = useState(false);
   const [tailscaleIcon, setTailscaleIcon] = useState<string | null>(null);
+  const [selectedApp, setSelectedApp] = useState<AppInfo | null>(null);
   const updateCheckInProgress = useRef(false);
   const lastAutomaticUpdateCheck = useRef(0);
   const [search, setSearch] = useState('');
@@ -270,6 +271,28 @@ function LauncherApp() {
       Alert.alert('Não foi possível validar o bloqueio', String(error));
     }
   };
+  const openSystemAppInfo = async () => {
+    if (!selectedApp) return;
+    const packageName = selectedApp.packageName;
+    setSelectedApp(null);
+    try {
+      await IntentLauncher.startActivityAsync('android.settings.APPLICATION_DETAILS_SETTINGS', { data: `package:${packageName}` });
+      await query.invalidateQueries({ queryKey: ['launcherApps'] });
+    } catch (error) {
+      Alert.alert('Não foi possível abrir as informações do app', String(error));
+    }
+  };
+  const uninstallSelectedApp = async () => {
+    if (!selectedApp) return;
+    const packageName = selectedApp.packageName;
+    setSelectedApp(null);
+    try {
+      await IntentLauncher.startActivityAsync('android.intent.action.DELETE', { data: `package:${packageName}` });
+      await query.invalidateQueries({ queryKey: ['launcherApps'] });
+    } catch (error) {
+      Alert.alert('Não foi possível desinstalar o app', String(error));
+    }
+  };
   const openPhone = async () => {
     try {
       await IntentLauncher.startActivityAsync('android.intent.action.DIAL');
@@ -414,7 +437,7 @@ function LauncherApp() {
         </View>
         <View style={styles.drawerListGestureArea} {...listPanResponder.panHandlers}>
           <ScrollView contentContainerStyle={styles.drawerGrid} keyboardShouldPersistTaps="handled" onScroll={event => { appsScrollOffset.current = event.nativeEvent.contentOffset.y; }} scrollEventThrottle={16}>
-            <View style={styles.appGrid}>{filteredApps.map(app => <LauncherTile key={app.packageName} app={app} millis={usage[app.packageName] ?? 0} onOpen={() => { void openApp(app.packageName); }} />)}</View>
+            <View style={styles.appGrid}>{filteredApps.map(app => <LauncherTile key={app.packageName} app={app} millis={usage[app.packageName] ?? 0} onOpen={() => { void openApp(app.packageName); }} onLongPress={() => setSelectedApp(app)} />)}</View>
           </ScrollView>
         </View>
       </Animated.View>
@@ -541,6 +564,29 @@ function LauncherApp() {
         </View>
       </View>
     </Modal>
+    <Modal visible={selectedApp !== null} transparent animationType="fade" onRequestClose={() => setSelectedApp(null)}>
+      <View style={styles.modalBackdrop}>
+        <View style={styles.appActionModal}>
+          <View style={styles.appActionHeader}>
+            {selectedApp && <Image source={{ uri: selectedApp.icon }} style={styles.appActionIcon} />}
+            <View style={styles.appActionTitleWrap}>
+              <Text style={styles.modalTitle} numberOfLines={1}>{selectedApp?.label}</Text>
+              <Text style={styles.appActionUsage}>Uso hoje: {selectedApp ? formatTime(usage[selectedApp.packageName] ?? 0) : '0 min'}</Text>
+            </View>
+          </View>
+          <Text style={styles.appActionPackage} selectable>{selectedApp?.packageName}</Text>
+          <Pressable style={styles.appActionButton} onPress={() => { void openSystemAppInfo(); }} accessibilityRole="button">
+            <Text style={styles.appActionButtonText}>Informações do app</Text>
+          </Pressable>
+          <Pressable style={styles.appUninstallButton} onPress={() => { void uninstallSelectedApp(); }} accessibilityRole="button">
+            <Text style={styles.appUninstallText}>Desinstalar</Text>
+          </Pressable>
+          <Pressable style={styles.modalCancel} onPress={() => setSelectedApp(null)}>
+            <Text style={styles.modalCancelText}>Cancelar</Text>
+          </Pressable>
+        </View>
+      </View>
+    </Modal>
   </SafeAreaView>;
 }
 
@@ -551,14 +597,14 @@ function HomeFavorite({ app, onOpen }: { app?: AppInfo; onOpen: () => void }) {
   </Pressable>;
 }
 
-function LauncherTile({ app, millis, onOpen }: { app?: AppInfo; millis: number; onOpen: () => void }) {
+function LauncherTile({ app, millis, onOpen, onLongPress }: { app?: AppInfo; millis: number; onOpen: () => void; onLongPress: () => void }) {
   if (!app) return null;
   return <View style={styles.tile}>
-    <Pressable style={styles.tileOpen} onPress={onOpen} accessibilityRole="button" accessibilityLabel={`Abrir ${app.label}`}>
+    <TouchableOpacity style={styles.tileOpen} activeOpacity={0.75} onPress={onOpen} onLongPress={onLongPress} delayLongPress={450} accessibilityRole="button" accessibilityLabel={`Abrir ${app.label}`} accessibilityHint="Mantenha pressionado para ver informações ou desinstalar.">
       <Image source={{ uri: app.icon }} style={styles.appIcon} />
       <Text style={styles.tileName} numberOfLines={1}>{app.label}</Text>
       <Text style={styles.tileUsage}>{formatTime(millis)}</Text>
-    </Pressable>
+    </TouchableOpacity>
   </View>;
 }
 
@@ -569,6 +615,7 @@ function localDateKey(date: Date) {
 
 const styles = StyleSheet.create({
   modalBackdrop: { flex: 1, justifyContent: 'center', padding: 24, backgroundColor: 'rgba(0,0,0,0.68)' }, updateModal: { padding: 20, borderRadius: 18, backgroundColor: '#1a201c', borderWidth: 1, borderColor: '#38443b' }, modalTitle: { color: '#e6eee7', fontSize: 19, fontWeight: '700' }, modalVersion: { marginTop: 8, color: '#a5c7ae', fontSize: 13, fontWeight: '600' }, modalCopy: { marginTop: 12, color: '#b8c2ba', fontSize: 13, lineHeight: 20 }, downloadProgress: { marginTop: 14, color: '#a5c7ae', fontSize: 12 }, installButton: { minHeight: 46, marginTop: 20, borderRadius: 11, backgroundColor: '#a5c7ae', alignItems: 'center', justifyContent: 'center' }, installButtonBusy: { opacity: 0.7 }, installButtonText: { color: '#152019', fontSize: 14, fontWeight: '700' }, modalCancel: { minHeight: 42, marginTop: 6, alignItems: 'center', justifyContent: 'center' }, modalCancelText: { color: '#b8c2ba', fontSize: 13, fontWeight: '600' },
+  appActionModal: { padding: 20, borderRadius: 18, backgroundColor: '#1a201c', borderWidth: 1, borderColor: '#38443b' }, appActionHeader: { flexDirection: 'row', alignItems: 'center', gap: 13 }, appActionIcon: { width: 48, height: 48, borderRadius: 13 }, appActionTitleWrap: { flex: 1 }, appActionUsage: { marginTop: 4, color: '#9aa69c', fontSize: 12 }, appActionPackage: { marginTop: 15, color: '#9aa69c', fontSize: 11 }, appActionButton: { minHeight: 44, marginTop: 18, borderRadius: 10, backgroundColor: '#252d27', alignItems: 'center', justifyContent: 'center' }, appActionButtonText: { color: '#dce7de', fontSize: 13, fontWeight: '600' }, appUninstallButton: { minHeight: 44, marginTop: 9, borderRadius: 10, backgroundColor: '#3a2523', alignItems: 'center', justifyContent: 'center' }, appUninstallText: { color: '#f0a49c', fontSize: 13, fontWeight: '700' },
   safe: { flex: 1, backgroundColor: '#101310' }, flex: { flex: 1 }, loading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   homeScreen: { flex: 1, backgroundColor: '#101310', alignItems: 'center' }, vpnShortcut: { position: 'absolute', zIndex: 2, top: 8, right: 16, width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: '#252d27' }, vpnIcon: { width: 22, height: 22, resizeMode: 'contain' }, drawerOverlay: { ...StyleSheet.absoluteFill, overflow: 'hidden', zIndex: 5 }, drawerScrim: { ...StyleSheet.absoluteFill, backgroundColor: '#000000' }, drawerSheet: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: '#101310', borderTopLeftRadius: 24, borderTopRightRadius: 24, overflow: 'hidden' }, drawerHandleArea: { paddingTop: 8, paddingBottom: 8, backgroundColor: '#101310' }, drawerHandle: { alignSelf: 'center', width: 38, height: 4, borderRadius: 2, backgroundColor: '#59645b', marginBottom: 2 }, drawerListGestureArea: { flex: 1 }, clock: { color: '#edf2ed', fontSize: 62, fontWeight: '300', letterSpacing: -2, fontVariant: ['tabular-nums'], marginTop: 48 }, homeApps: { flexGrow: 1, width: '100%', paddingHorizontal: 24, paddingTop: 36, paddingBottom: 16 }, homeFavorites: { width: '100%', gap: 2 }, homeFavorite: { minHeight: 52, justifyContent: 'center', paddingHorizontal: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#303a33' }, homeFavoriteLabel: { color: '#e2eae3', fontSize: 16, fontWeight: '500' }, appGrid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 18 }, favoriteOrder: { width: 24, color: '#8d998f', fontSize: 12, textAlign: 'right' },
   dock: { minHeight: 78, width: '100%', alignItems: 'center', justifyContent: 'flex-end', paddingHorizontal: 22, paddingBottom: 5, gap: 4 }, dockActions: { minHeight: 62, width: '100%', flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 14 }, dockShortcut: { width: 54, height: 54, borderRadius: 27, alignItems: 'center', justifyContent: 'center', backgroundColor: '#252d27' }, vpnConnected: { backgroundColor: '#2d4132' }, vpnBusy: { opacity: 0.55 }, setHomeButton: { borderRadius: 20, paddingHorizontal: 16, paddingVertical: 8, backgroundColor: '#252d27' }, setHomeText: { color: '#dce7de', fontSize: 12, fontWeight: '600' }, drawerButton: { width: 54, height: 54, borderRadius: 27, alignItems: 'center', justifyContent: 'center', backgroundColor: '#252d27' },
