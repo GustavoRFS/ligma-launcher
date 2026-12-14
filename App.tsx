@@ -287,7 +287,10 @@ function LauncherApp() {
     const packageName = selectedApp.packageName;
     setSelectedApp(null);
     try {
-      await IntentLauncher.startActivityAsync('android.intent.action.DELETE', { data: `package:${packageName}` });
+      await IntentLauncher.startActivityAsync('android.intent.action.UNINSTALL_PACKAGE', {
+        data: `package:${packageName}`,
+        extra: { 'android.intent.extra.RETURN_RESULT': true },
+      });
       await query.invalidateQueries({ queryKey: ['launcherApps'] });
     } catch (error) {
       Alert.alert('Não foi possível desinstalar o app', String(error));
