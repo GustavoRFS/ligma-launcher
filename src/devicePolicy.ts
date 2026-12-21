@@ -9,6 +9,8 @@ export type LauncherConfig = {
   groups: Group[];
   appLimits: Record<string, number>;
   appSchedules: Record<string, TimeWindow[]>;
+  ligmaPostUrl?: string;
+  ligmaPingIp?: string;
 };
 
 type DevicePolicyModuleType = {
@@ -20,6 +22,7 @@ type DevicePolicyModuleType = {
   setSuspendedPackages(packages: string[]): Promise<string[]>;
   isSuspended(packageName: string): Promise<boolean>;
   launchApp(packageName: string): Promise<boolean>;
+  pingHost(ip: string, timeoutMs: number): Promise<boolean | null>;
   isVpnActive(): boolean;
   setTailscaleVpn(connect: boolean): Promise<boolean>;
   openUsageAccessSettings(): Promise<void>;
@@ -40,6 +43,7 @@ const unsupported: DevicePolicyModuleType = {
   setSuspendedPackages: async () => [],
   isSuspended: async () => false,
   launchApp: async () => false,
+  pingHost: async () => null,
   isVpnActive: () => false,
   setTailscaleVpn: async () => false,
   openUsageAccessSettings: async () => undefined,

@@ -23,6 +23,7 @@ import expo.modules.kotlin.modules.ModuleDefinition
 import org.json.JSONObject
 import java.util.Calendar
 import java.io.ByteArrayOutputStream
+import java.net.InetAddress
 
 class DevicePolicyModule : Module() {
   private fun context(): Context = requireNotNull(appContext.reactContext)
@@ -111,6 +112,15 @@ class DevicePolicyModule : Module() {
       intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
       context().startActivity(intent)
       true
+    }
+
+    AsyncFunction("pingHost") { ip: String, timeoutMs: Int ->
+      require(timeoutMs in 250..5000) { "O tempo limite do ping deve ficar entre 250 e 5000 ms." }
+      try {
+        InetAddress.getByName(ip).isReachable(timeoutMs)
+      } catch (_: Exception) {
+        null
+      }
     }
 
     Function("isVpnActive") {

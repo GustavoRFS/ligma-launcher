@@ -5,6 +5,8 @@ module.exports = function withDeviceOwnerLauncher(config) {
     const manifest = config.modResults.manifest;
     const application = manifest.application?.[0];
     if (!application) return config;
+    // User-configured local ESP32 power endpoints may use HTTP.
+    application.$['android:usesCleartextTraffic'] = 'true';
     const main = application.activity?.find(activity => activity.$?.['android:name']?.includes('MainActivity'));
     if (!main) return config;
     main.$['android:exported'] = 'true';

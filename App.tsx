@@ -8,7 +8,7 @@ import { focusManager, useQuery, useQueryClient } from '@tanstack/react-query';
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client';
 import Constants from 'expo-constants';
 import * as Updates from 'expo-updates';
-import { ChevronDown, ChevronLeft, Grid3X3, MessageCircle, Phone, Settings, Shield } from 'lucide-react-native';
+import { ChevronDown, ChevronLeft, Grid3X3, MessageCircle, Phone, Power, Settings, Shield } from 'lucide-react-native';
 import DevicePolicy, { AppInfo, Group, LauncherConfig } from './src/devicePolicy';
 import AppMultiSelectModal from './src/components/AppMultiSelectModal';
 import { useHomeHandler } from './src/hooks/useHomeHandler';
@@ -17,7 +17,12 @@ import Animated, { Easing, interpolate, runOnJS, useAnimatedStyle, useSharedValu
 import { queryCacheMaxAge, queryClient, queryPersister } from './src/queryCache';
 import { ApkRelease, findNewApkRelease } from './src/githubRelease';
 
-const emptyConfig: LauncherConfig = { favorites: [], groups: [], appLimits: {}, appSchedules: {} };
+const DEFAULT_LIGMA_POST_URL = 'http://192.168.3.144/api/pulsegpio4';
+const DEFAULT_LIGMA_PING_IP = '192.168.3.140';
+const emptyConfig: LauncherConfig = {
+  favorites: [], groups: [], appLimits: {}, appSchedules: {},
+  ligmaPostUrl: DEFAULT_LIGMA_POST_URL, ligmaPingIp: DEFAULT_LIGMA_PING_IP,
+};
 type Tab = 'home' | 'apps' | 'settings';
 
 export default function App() {
@@ -56,6 +61,17 @@ function LauncherApp() {
     refetchOnWindowFocus: true,
   });
   const config = configQuery.data ?? emptyConfig;
+  const ligmaPostUrl = config.ligmaPostUrl ?? DEFAULT_LIGMA_POST_URL;
+  const ligmaPingIp = config.ligmaPingIp ?? DEFAULT_LIGMA_PING_IP;
+  const ligmaPingQuery = useQuery({
+    queryKey: ['ligmaPing', ligmaPingIp],
+    queryFn: () => DevicePolicy.pingHost(ligmaPingIp, 1200),
+    enabled: Boolean(ligmaPingIp),
+    staleTime: 0,
+    refetchInterval: 15_000,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: true,
+  });
   const apps = appsQuery.data ?? [];
   const usage = usageQuery.data ?? {};
   const [tab, setTab] = useState<Tab>('home');
@@ -69,6 +85,10 @@ function LauncherApp() {
   const [apkDownloadBusy, setApkDownloadBusy] = useState(false);
   const [apkDownloadProgress, setApkDownloadProgress] = useState(0);
   const [vpnActionBusy, setVpnActionBusy] = useState(false);
+  const [ligmaActionBusy, setLigmaActionBusy] = useState(false);
+  const [ligmaSettingsVisible, setLigmaSettingsVisible] = useState(false);
+  const [ligmaPostUrlDraft, setLigmaPostUrlDraft] = useState(DEFAULT_LIGMA_POST_URL);
+  const [ligmaPingIpDraft, setLigmaPingIpDraft] = useState(DEFAULT_LIGMA_PING_IP);
   const [tailscaleIcon, setTailscaleIcon] = useState<string | null>(null);
   const [selectedApp, setSelectedApp] = useState<AppInfo | null>(null);
   const updateCheckInProgress = useRef(false);
@@ -327,6 +347,66 @@ function LauncherApp() {
       setVpnActionBusy(false);
     }
   };
+  const openLigmaSettings = () => {
+    setLigmaPostUrlDraft(ligmaPostUrl);
+    setLigmaPingIpDraft(ligmaPingIp);
+    setLigmaSettingsVisible(true);
+  };
+  const saveLigmaSettings = async () => {
+    const url = ligmaPostUrlDraft.trim();
+    const ip = ligmaPingIpDraft.trim();
+    if (!/^https?:\/\/\S+$/i.test(url)) {
+      Alert.alert('URL inválida', 'Informe uma URL HTTP ou HTTPS válida para o POST.');
+      return;
+    }
+    if (!/^[a-zA-Z0-9.-]+$/.test(ip)) {
+      Alert.alert('IP inválido', 'Informe um endereço IPv4, IPv6 ou nome de host sem espaços.');
+      return;
+    }
+    try {
+      await save({ ...config, ligmaPostUrl: url, ligmaPingIp: ip });
+      setLigmaSettingsVisible(false);
+      await query.invalidateQueries({ queryKey: ['ligmaPing'] });
+    } catch (error) {
+      Alert.alert('Não foi possível salvar', String(error));
+    }
+  };
+  const toggleLigma = async () => {
+    if (ligmaActionBusy || !vpnQuery.data) return;
+    setLigmaActionBusy(true);
+    try {
+      // A missing result means the reachability check itself failed; never pulse
+      // the physical power button when the current state is unknown.
+      const firstProbe = await DevicePolicy.pingHost(ligmaPingIp, 1500);
+      if (firstProbe === null) throw new Error('Não foi possível verificar o estado do Ligma. Confira o IP configurado.');
+      let isOnline = firstProbe;
+      if (!isOnline) {
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+          await new Promise(resolve => setTimeout(resolve, 350));
+          const probe = await DevicePolicy.pingHost(ligmaPingIp, 1500);
+          if (probe === null) throw new Error('Não foi possível verificar o estado do Ligma. Confira o IP configurado.');
+          isOnline = probe;
+          if (isOnline) break;
+        }
+      }
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 10_000);
+      try {
+        const response = await fetch(ligmaPostUrl, { method: 'POST', signal: controller.signal });
+        if (!response.ok) throw new Error(`O endpoint respondeu HTTP ${response.status}.`);
+      } finally {
+        clearTimeout(timeout);
+      }
+      // The known ESP32 endpoint is a physical-button pulse, so its action is a
+      // toggle. Refresh reachability shortly after the device starts or shuts down.
+      await query.invalidateQueries({ queryKey: ['ligmaPing', ligmaPingIp] });
+      if (!isOnline) setTimeout(() => { void query.invalidateQueries({ queryKey: ['ligmaPing', ligmaPingIp] }); }, 20_000);
+    } catch (error) {
+      Alert.alert('Não foi possível alternar o Ligma', String(error));
+    } finally {
+      setLigmaActionBusy(false);
+    }
+  };
   const requestDefaultLauncher = async () => {
     try {
       setIsHomeApp(await DevicePolicy.requestHomeRole(true));
@@ -408,9 +488,14 @@ function LauncherApp() {
   return <SafeAreaView style={styles.safe} edges={['top', 'right', 'bottom', 'left']}>
     <StatusBar style="light" />
     {tab !== 'settings' && <Animated.View style={[styles.homeScreen, homeUnderlayStyle]} {...homePanResponder.panHandlers}>
-      <Pressable style={[styles.vpnShortcut, vpnQuery.data && styles.vpnConnected, vpnActionBusy && styles.vpnBusy]} onPress={() => { void toggleVpn(); }} disabled={vpnActionBusy} accessibilityRole="switch" accessibilityLabel={vpnQuery.data ? 'Desconectar Tailscale VPN' : 'Conectar Tailscale VPN'} accessibilityState={{ checked: vpnQuery.data ?? false, disabled: vpnActionBusy }}>
-        {tailscaleIcon ? <Image source={{ uri: tailscaleIcon }} style={styles.vpnIcon} /> : <Shield size={21} color={vpnQuery.data ? '#a5c7ae' : '#dce7de'} strokeWidth={2} />}
-      </Pressable>
+      <View style={styles.topControls}>
+        <Pressable style={[styles.vpnShortcut, vpnQuery.data && styles.vpnConnected, vpnActionBusy && styles.vpnBusy]} onPress={() => { void toggleVpn(); }} disabled={vpnActionBusy} accessibilityRole="switch" accessibilityLabel={vpnQuery.data ? 'Desconectar Tailscale VPN' : 'Conectar Tailscale VPN'} accessibilityState={{ checked: vpnQuery.data ?? false, disabled: vpnActionBusy }}>
+          {tailscaleIcon ? <Image source={{ uri: tailscaleIcon }} style={styles.vpnIcon} /> : <Shield size={21} color={vpnQuery.data ? '#a5c7ae' : '#dce7de'} strokeWidth={2} />}
+        </Pressable>
+        {vpnQuery.data && <Pressable style={[styles.ligmaShortcut, ligmaPingQuery.data === true && styles.vpnConnected, ligmaActionBusy && styles.vpnBusy]} onPress={() => { void toggleLigma(); }} onLongPress={openLigmaSettings} delayLongPress={450} disabled={ligmaActionBusy || ligmaPingQuery.data == null} accessibilityRole="switch" accessibilityLabel={ligmaPingQuery.data ? 'Desligar Ligma' : 'Ligar Ligma'} accessibilityHint="Mantenha pressionado para configurar o endereço de ping e a URL de controle." accessibilityState={{ checked: ligmaPingQuery.data === true, disabled: ligmaActionBusy || ligmaPingQuery.data == null }}>
+          {ligmaActionBusy || ligmaPingQuery.isFetching ? <ActivityIndicator size="small" color="#dce7de" /> : <Power size={19} color={ligmaPingQuery.data ? '#a5c7ae' : '#dce7de'} strokeWidth={2.2} />}
+        </Pressable>}
+      </View>
       <Text style={styles.clock}>{now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</Text>
       <ScrollView contentContainerStyle={styles.homeApps} showsVerticalScrollIndicator={false}>
         <View style={styles.homeFavorites}>{config.favorites.map(pkg => <HomeFavorite key={pkg} app={appMap.get(pkg)} onOpen={() => { void openApp(pkg); }} />)}</View>
@@ -551,6 +636,19 @@ function LauncherApp() {
         }}
       />
     </View>}
+    <Modal visible={ligmaSettingsVisible} transparent animationType="fade" onRequestClose={() => setLigmaSettingsVisible(false)}>
+      <View style={styles.modalBackdrop}>
+        <View style={styles.updateModal}>
+          <Text style={styles.modalTitle}>Controle do Ligma</Text>
+          <Text style={styles.ligmaFieldLabel}>URL para enviar POST</Text>
+          <TextInput value={ligmaPostUrlDraft} onChangeText={setLigmaPostUrlDraft} autoCapitalize="none" autoCorrect={false} keyboardType="url" placeholder="http://192.168.3.144/api/pulsegpio4" placeholderTextColor="#79857b" style={styles.ligmaInput} />
+          <Text style={styles.ligmaFieldLabel}>IP para ping</Text>
+          <TextInput value={ligmaPingIpDraft} onChangeText={setLigmaPingIpDraft} autoCapitalize="none" autoCorrect={false} keyboardType="numbers-and-punctuation" placeholder="192.168.3.140" placeholderTextColor="#79857b" style={styles.ligmaInput} />
+          <Pressable style={styles.installButton} onPress={() => { void saveLigmaSettings(); }}><Text style={styles.installButtonText}>Salvar</Text></Pressable>
+          <Pressable style={styles.modalCancel} onPress={() => setLigmaSettingsVisible(false)}><Text style={styles.modalCancelText}>Cancelar</Text></Pressable>
+        </View>
+      </View>
+    </Modal>
     <Modal visible={apkRelease !== null} transparent animationType="fade" onRequestClose={() => setApkRelease(null)}>
       <View style={styles.modalBackdrop}>
         <View style={styles.updateModal}>
@@ -617,10 +715,10 @@ function localDateKey(date: Date) {
 }
 
 const styles = StyleSheet.create({
-  modalBackdrop: { flex: 1, justifyContent: 'center', padding: 24, backgroundColor: 'rgba(0,0,0,0.68)' }, updateModal: { padding: 20, borderRadius: 18, backgroundColor: '#1a201c', borderWidth: 1, borderColor: '#38443b' }, modalTitle: { color: '#e6eee7', fontSize: 19, fontWeight: '700' }, modalVersion: { marginTop: 8, color: '#a5c7ae', fontSize: 13, fontWeight: '600' }, modalCopy: { marginTop: 12, color: '#b8c2ba', fontSize: 13, lineHeight: 20 }, downloadProgress: { marginTop: 14, color: '#a5c7ae', fontSize: 12 }, installButton: { minHeight: 46, marginTop: 20, borderRadius: 11, backgroundColor: '#a5c7ae', alignItems: 'center', justifyContent: 'center' }, installButtonBusy: { opacity: 0.7 }, installButtonText: { color: '#152019', fontSize: 14, fontWeight: '700' }, modalCancel: { minHeight: 42, marginTop: 6, alignItems: 'center', justifyContent: 'center' }, modalCancelText: { color: '#b8c2ba', fontSize: 13, fontWeight: '600' },
+  modalBackdrop: { flex: 1, justifyContent: 'center', padding: 24, backgroundColor: 'rgba(0,0,0,0.68)' }, updateModal: { padding: 20, borderRadius: 18, backgroundColor: '#1a201c', borderWidth: 1, borderColor: '#38443b' }, modalTitle: { color: '#e6eee7', fontSize: 19, fontWeight: '700' }, modalVersion: { marginTop: 8, color: '#a5c7ae', fontSize: 13, fontWeight: '600' }, modalCopy: { marginTop: 12, color: '#b8c2ba', fontSize: 13, lineHeight: 20 }, downloadProgress: { marginTop: 14, color: '#a5c7ae', fontSize: 12 }, installButton: { minHeight: 46, marginTop: 20, borderRadius: 11, backgroundColor: '#a5c7ae', alignItems: 'center', justifyContent: 'center' }, installButtonBusy: { opacity: 0.7 }, installButtonText: { color: '#152019', fontSize: 14, fontWeight: '700' }, modalCancel: { minHeight: 42, marginTop: 6, alignItems: 'center', justifyContent: 'center' }, modalCancelText: { color: '#b8c2ba', fontSize: 13, fontWeight: '600' }, ligmaFieldLabel: { color: '#b8c2ba', fontSize: 12, fontWeight: '600', marginTop: 16, marginBottom: 6 }, ligmaInput: { minHeight: 44, paddingHorizontal: 12, borderWidth: 1, borderColor: '#354038', borderRadius: 10, color: '#e5ece6', backgroundColor: '#101310', fontSize: 13 },
   appActionModal: { padding: 20, borderRadius: 18, backgroundColor: '#1a201c', borderWidth: 1, borderColor: '#38443b' }, appActionHeader: { flexDirection: 'row', alignItems: 'center', gap: 13 }, appActionIcon: { width: 48, height: 48, borderRadius: 13 }, appActionTitleWrap: { flex: 1 }, appActionUsage: { marginTop: 4, color: '#9aa69c', fontSize: 12 }, appActionPackage: { marginTop: 15, color: '#9aa69c', fontSize: 11 }, appActionButton: { minHeight: 44, marginTop: 18, borderRadius: 10, backgroundColor: '#252d27', alignItems: 'center', justifyContent: 'center' }, appActionButtonText: { color: '#dce7de', fontSize: 13, fontWeight: '600' }, appUninstallButton: { minHeight: 44, marginTop: 9, borderRadius: 10, backgroundColor: '#3a2523', alignItems: 'center', justifyContent: 'center' }, appUninstallText: { color: '#f0a49c', fontSize: 13, fontWeight: '700' },
   safe: { flex: 1, backgroundColor: '#101310' }, flex: { flex: 1 }, loading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  homeScreen: { flex: 1, backgroundColor: '#101310', alignItems: 'center' }, vpnShortcut: { position: 'absolute', zIndex: 2, top: 8, right: 16, width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: '#252d27' }, vpnIcon: { width: 22, height: 22, resizeMode: 'contain' }, drawerOverlay: { ...StyleSheet.absoluteFill, overflow: 'hidden', zIndex: 5 }, drawerScrim: { ...StyleSheet.absoluteFill, backgroundColor: '#000000' }, drawerSheet: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: '#101310', borderTopLeftRadius: 24, borderTopRightRadius: 24, overflow: 'hidden' }, drawerHandleArea: { paddingTop: 8, paddingBottom: 8, backgroundColor: '#101310' }, drawerHandle: { alignSelf: 'center', width: 38, height: 4, borderRadius: 2, backgroundColor: '#59645b', marginBottom: 2 }, drawerListGestureArea: { flex: 1 }, clock: { color: '#edf2ed', fontSize: 62, fontWeight: '300', letterSpacing: -2, fontVariant: ['tabular-nums'], marginTop: 48 }, homeApps: { flexGrow: 1, width: '100%', paddingHorizontal: 24, paddingTop: 36, paddingBottom: 16 }, homeFavorites: { width: '100%', gap: 2 }, homeFavorite: { minHeight: 52, justifyContent: 'center', paddingHorizontal: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#303a33' }, homeFavoriteLabel: { color: '#e2eae3', fontSize: 16, fontWeight: '500' }, appGrid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 18 }, favoriteOrder: { width: 24, color: '#8d998f', fontSize: 12, textAlign: 'right' },
+  homeScreen: { flex: 1, backgroundColor: '#101310', alignItems: 'center' }, topControls: { position: 'absolute', zIndex: 2, top: 8, right: 16, flexDirection: 'row', gap: 8 }, vpnShortcut: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: '#252d27' }, ligmaShortcut: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: '#252d27' }, vpnIcon: { width: 22, height: 22, resizeMode: 'contain' }, drawerOverlay: { ...StyleSheet.absoluteFill, overflow: 'hidden', zIndex: 5 }, drawerScrim: { ...StyleSheet.absoluteFill, backgroundColor: '#000000' }, drawerSheet: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: '#101310', borderTopLeftRadius: 24, borderTopRightRadius: 24, overflow: 'hidden' }, drawerHandleArea: { paddingTop: 8, paddingBottom: 8, backgroundColor: '#101310' }, drawerHandle: { alignSelf: 'center', width: 38, height: 4, borderRadius: 2, backgroundColor: '#59645b', marginBottom: 2 }, drawerListGestureArea: { flex: 1 }, clock: { color: '#edf2ed', fontSize: 62, fontWeight: '300', letterSpacing: -2, fontVariant: ['tabular-nums'], marginTop: 48 }, homeApps: { flexGrow: 1, width: '100%', paddingHorizontal: 24, paddingTop: 36, paddingBottom: 16 }, homeFavorites: { width: '100%', gap: 2 }, homeFavorite: { minHeight: 52, justifyContent: 'center', paddingHorizontal: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#303a33' }, homeFavoriteLabel: { color: '#e2eae3', fontSize: 16, fontWeight: '500' }, appGrid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 18 }, favoriteOrder: { width: 24, color: '#8d998f', fontSize: 12, textAlign: 'right' },
   dock: { minHeight: 78, width: '100%', alignItems: 'center', justifyContent: 'flex-end', paddingHorizontal: 22, paddingBottom: 5, gap: 4 }, dockActions: { minHeight: 62, width: '100%', flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 14 }, dockShortcut: { width: 54, height: 54, borderRadius: 27, alignItems: 'center', justifyContent: 'center', backgroundColor: '#252d27' }, vpnConnected: { backgroundColor: '#2d4132' }, vpnBusy: { opacity: 0.55 }, setHomeButton: { borderRadius: 20, paddingHorizontal: 16, paddingVertical: 8, backgroundColor: '#252d27' }, setHomeText: { color: '#dce7de', fontSize: 12, fontWeight: '600' }, drawerButton: { width: 54, height: 54, borderRadius: 27, alignItems: 'center', justifyContent: 'center', backgroundColor: '#252d27' },
   pageBar: { minHeight: 54, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 14 }, pageTitle: { color: '#e6eee7', fontSize: 18, fontWeight: '600' }, pageAction: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center' }, inputSearch: { height: 44, backgroundColor: '#202722', borderRadius: 12, marginHorizontal: 18, marginTop: 6, paddingHorizontal: 14 }, searchInput: { flex: 1, color: '#e6eee7', fontSize: 14, paddingVertical: 8 }, drawerGrid: { paddingHorizontal: 10, paddingTop: 18, paddingBottom: 24 },
   tile: { width: '25%', minHeight: 98, alignItems: 'center', position: 'relative', paddingTop: 3 }, tileOpen: { alignItems: 'center', width: '100%' }, appIcon: { width: 54, height: 54, borderRadius: 16 }, tileName: { maxWidth: '94%', marginTop: 6, color: '#e1e9e2', fontSize: 11, fontWeight: '600', textAlign: 'center' }, tileUsage: { color: '#9aa69c', fontSize: 9, marginTop: 2 },
