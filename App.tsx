@@ -8,7 +8,7 @@ import { focusManager, useQuery, useQueryClient } from '@tanstack/react-query';
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client';
 import Constants from 'expo-constants';
 import * as Updates from 'expo-updates';
-import { ChevronDown, ChevronLeft, Grid3X3, MessageCircle, Phone, Power, Settings, Shield } from 'lucide-react-native';
+import { Camera, ChevronDown, ChevronLeft, Grid3X3, MessageCircle, Phone, Power, Settings, Shield } from 'lucide-react-native';
 import DevicePolicy, { AppInfo, Group, LauncherConfig } from './src/devicePolicy';
 import AppMultiSelectModal from './src/components/AppMultiSelectModal';
 import { useHomeHandler } from './src/hooks/useHomeHandler';
@@ -16,6 +16,7 @@ import { getBlockedPackages } from './src/enforcement';
 import Animated, { Easing, interpolate, runOnJS, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { queryCacheMaxAge, queryClient, queryPersister } from './src/queryCache';
 import { ApkRelease, findNewApkRelease } from './src/githubRelease';
+import R5ScrcpyTab from './src/components/R5ScrcpyTab';
 
 const DEFAULT_LIGMA_POST_URL = 'http://192.168.3.144/api/pulsegpio4';
 const DEFAULT_LIGMA_PING_IP = '192.168.3.140';
@@ -23,7 +24,7 @@ const emptyConfig: LauncherConfig = {
   favorites: [], groups: [], appLimits: {}, appSchedules: {},
   ligmaPostUrl: DEFAULT_LIGMA_POST_URL, ligmaPingIp: DEFAULT_LIGMA_PING_IP,
 };
-type Tab = 'home' | 'apps' | 'settings';
+type Tab = 'home' | 'apps' | 'settings' | 'r5';
 
 export default function App() {
   return <PersistQueryClientProvider client={queryClient} persistOptions={{ persister: queryPersister, maxAge: queryCacheMaxAge }}>
@@ -487,7 +488,7 @@ function LauncherApp() {
 
   return <SafeAreaView style={styles.safe} edges={['top', 'right', 'bottom', 'left']}>
     <StatusBar style="light" />
-    {tab !== 'settings' && <Animated.View style={[styles.homeScreen, homeUnderlayStyle]} {...homePanResponder.panHandlers}>
+    {(tab === 'home' || tab === 'apps') && <Animated.View style={[styles.homeScreen, homeUnderlayStyle]} {...homePanResponder.panHandlers}>
       <View style={styles.topControls}>
         <Pressable style={[styles.vpnShortcut, vpnQuery.data && styles.vpnConnected, vpnActionBusy && styles.vpnBusy]} onPress={() => { void toggleVpn(); }} disabled={vpnActionBusy} accessibilityRole="switch" accessibilityLabel={vpnQuery.data ? 'Desconectar Tailscale VPN' : 'Conectar Tailscale VPN'} accessibilityState={{ checked: vpnQuery.data ?? false, disabled: vpnActionBusy }}>
           {tailscaleIcon ? <Image source={{ uri: tailscaleIcon }} style={styles.vpnIcon} /> : <Shield size={21} color={vpnQuery.data ? '#a5c7ae' : '#dce7de'} strokeWidth={2} />}
@@ -504,6 +505,7 @@ function LauncherApp() {
         <View style={styles.dockActions}>
           <Pressable style={styles.dockShortcut} onPress={() => { void openPhone(); }} accessibilityRole="button" accessibilityLabel="Abrir telefone"><Phone size={24} color="#dce7de" strokeWidth={2} /></Pressable>
           <Pressable style={styles.drawerButton} onPress={() => setTab('apps')} accessibilityRole="button" accessibilityLabel="Abrir todos os apps"><Grid3X3 size={24} color="#dce7de" strokeWidth={2} /></Pressable>
+          <Pressable style={styles.dockShortcut} onPress={() => setTab('r5')} accessibilityRole="button" accessibilityLabel="Abrir visualização do R5"><Camera size={22} color="#dce7de" strokeWidth={2} /></Pressable>
           <Pressable style={styles.dockShortcut} onPress={() => { void openMessages(); }} accessibilityRole="button" accessibilityLabel="Abrir mensagens"><MessageCircle size={24} color="#dce7de" strokeWidth={2} /></Pressable>
         </View>
         {!isHomeApp && <Pressable style={styles.setHomeButton} onPress={() => { void requestDefaultLauncher(); }}><Text style={styles.setHomeText}>Definir como launcher padrão</Text></Pressable>}
@@ -530,6 +532,8 @@ function LauncherApp() {
         </View>
       </Animated.View>
     </View>}
+
+    {tab === 'r5' && <R5ScrcpyTab tailscaleActive={vpnQuery.data === true} />}
 
     {tab === 'settings' && <View style={styles.flex}>
       <View style={styles.pageBar}><Pressable onPress={() => setTab('apps')} style={styles.pageAction} accessibilityLabel="Voltar"><ChevronLeft size={24} color="#dce7de" strokeWidth={2} /></Pressable><Text style={styles.pageTitle}>Configurações</Text><View style={styles.pageAction} /></View>
