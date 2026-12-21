@@ -85,7 +85,7 @@ export default function R5ScrcpyTab({ tailscaleActive }: Props) {
     }
   }, [adbPort, host, pairingCode, pairingPort, tailscaleActive]);
 
-  useEffect(() => () => { void disconnect(); }, [disconnect]);
+  useEffect(() => () => { void ScrcpyBridge.disconnect(); }, []);
 
   useEffect(() => {
     if (!tailscaleActive || autoConnectAttempted.current) return;
