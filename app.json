@@ -42,7 +42,8 @@
           "style": "dark"
         }
       ],
-      "./plugins/withDeviceOwnerLauncher"
+      "./plugins/withDeviceOwnerLauncher",
+      "expo-status-bar"
     ],
     "web": {
       "favicon": "./assets/favicon.png"
