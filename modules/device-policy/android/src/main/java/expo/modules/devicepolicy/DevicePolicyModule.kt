@@ -24,6 +24,8 @@ import org.json.JSONObject
 import java.util.Calendar
 import java.io.ByteArrayOutputStream
 import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Socket
 
 class DevicePolicyModule : Module() {
   private fun context(): Context = requireNotNull(appContext.reactContext)
@@ -117,9 +119,18 @@ class DevicePolicyModule : Module() {
     AsyncFunction("pingHost") { ip: String, timeoutMs: Int ->
       require(timeoutMs in 250..5000) { "O tempo limite do ping deve ficar entre 250 e 5000 ms." }
       try {
-        InetAddress.getByName(ip).isReachable(timeoutMs)
+        val address = InetAddress.getByName(ip)
+        // A generic reachability response can come from another service or
+        // Android's TCP Echo fallback. The Ligma host is Proxmox, so require
+        // its management service (HTTPS, port 8006) to accept a TCP connection.
+        val reachable = address.isReachable(timeoutMs)
+        if (!reachable) return@AsyncFunction false
+        Socket().use { socket ->
+          socket.connect(InetSocketAddress(address, 8006), timeoutMs)
+        }
+        true
       } catch (_: Exception) {
-        null
+        false
       }
     }
 

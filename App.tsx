@@ -6,25 +6,43 @@ import { File, Paths } from 'expo-file-system';
 import * as IntentLauncher from 'expo-intent-launcher';
 import { focusManager, useQuery, useQueryClient } from '@tanstack/react-query';
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client';
+import { createNavigationContainerRef, NavigationContainer } from '@react-navigation/native';
+import { createMaterialTopTabNavigator } from '@react-navigation/material-top-tabs';
 import Constants from 'expo-constants';
 import * as Updates from 'expo-updates';
-import { Camera, ChevronDown, ChevronLeft, Grid3X3, MessageCircle, Phone, Power, Settings, Shield } from 'lucide-react-native';
+import * as Linking from 'expo-linking';
+import { ChevronDown, ChevronLeft, CirclePower, Computer, Grid3X3, MessageCircle, Phone, Settings, Shield } from 'lucide-react-native';
 import DevicePolicy, { AppInfo, Group, LauncherConfig } from './src/devicePolicy';
 import AppMultiSelectModal from './src/components/AppMultiSelectModal';
+import DevicesTab from './src/components/DevicesTab';
 import { useHomeHandler } from './src/hooks/useHomeHandler';
 import { getBlockedPackages } from './src/enforcement';
 import Animated, { Easing, interpolate, runOnJS, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { queryCacheMaxAge, queryClient, queryPersister } from './src/queryCache';
 import { ApkRelease, findNewApkRelease } from './src/githubRelease';
-import R5ScrcpyTab from './src/components/R5ScrcpyTab';
+import { LauncherDevice } from './src/deviceList';
 
 const DEFAULT_LIGMA_POST_URL = 'http://192.168.3.144/api/pulsegpio4';
 const DEFAULT_LIGMA_PING_IP = '192.168.3.140';
+async function probeLigmaState(ip: string, timeoutMs: number): Promise<boolean | null> {
+  const answers: Array<boolean | null> = [];
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    answers.push(await DevicePolicy.pingHost(ip, timeoutMs));
+    if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 250));
+  }
+  if (answers.every(answer => answer === true)) return true;
+  // A failed probe cannot prove that the machine is powered off; treating it
+  // as off could send a physical toggle pulse to a running host.
+  return null;
+}
 const emptyConfig: LauncherConfig = {
   favorites: [], groups: [], appLimits: {}, appSchedules: {},
   ligmaPostUrl: DEFAULT_LIGMA_POST_URL, ligmaPingIp: DEFAULT_LIGMA_PING_IP,
 };
-type Tab = 'home' | 'apps' | 'settings' | 'r5';
+type Tab = 'home' | 'apps' | 'settings';
+type HomePagerRoutes = { Devices: undefined; Home: undefined };
+const HomePager = createMaterialTopTabNavigator<HomePagerRoutes>();
+const homePagerRef = createNavigationContainerRef<HomePagerRoutes>();
 
 export default function App() {
   return <PersistQueryClientProvider client={queryClient} persistOptions={{ persister: queryPersister, maxAge: queryCacheMaxAge }}>
@@ -66,13 +84,18 @@ function LauncherApp() {
   const ligmaPingIp = config.ligmaPingIp ?? DEFAULT_LIGMA_PING_IP;
   const ligmaPingQuery = useQuery({
     queryKey: ['ligmaPing', ligmaPingIp],
-    queryFn: () => DevicePolicy.pingHost(ligmaPingIp, 1200),
+    queryFn: () => probeLigmaState(ligmaPingIp, 800),
     enabled: Boolean(ligmaPingIp),
     staleTime: 0,
+    retry: false,
     refetchInterval: 15_000,
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
   });
+  const [ligmaOptimisticState, setLigmaOptimisticState] = useState<boolean | null>(null);
+  const ligmaOverrideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const ligmaPingOnline = ligmaPingQuery.isFetchedAfterMount && !ligmaPingQuery.isError && Date.now() - ligmaPingQuery.dataUpdatedAt <= 20_000 && ligmaPingQuery.data === true;
+  const ligmaOnline = ligmaOptimisticState ?? ligmaPingOnline;
   const apps = appsQuery.data ?? [];
   const usage = usageQuery.data ?? {};
   const [tab, setTab] = useState<Tab>('home');
@@ -100,6 +123,7 @@ function LauncherApp() {
   const [enforcementStatus, setEnforcementStatus] = useState('');
   const { height: screenHeight } = useWindowDimensions();
   const drawerProgress = useSharedValue(0);
+  const [pagerIndex, setPagerIndex] = useState(1);
   const appsScrollOffset = useRef(0);
 
   const closeDrawer = useCallback(() => {
@@ -125,7 +149,6 @@ function LauncherApp() {
     transform: [{ scale: interpolate(drawerProgress.value, [0, 1], [1, 0.96]) }],
     opacity: interpolate(drawerProgress.value, [0, 1], [1, 0.66]),
   }));
-
   const finishDrawerGesture = useCallback((distance: number, velocity: number) => {
     if (distance > Math.min(130, screenHeight * 0.22) || velocity > 0.65) {
       closeDrawer();
@@ -151,14 +174,19 @@ function LauncherApp() {
   const homePanResponder = useMemo(() => PanResponder.create({
     onMoveShouldSetPanResponderCapture: (_event, gesture) => gesture.dy < -28 && Math.abs(gesture.dy) > Math.abs(gesture.dx) * 1.15,
     onPanResponderTerminationRequest: () => false,
-    onPanResponderRelease: (_event, gesture) => {
-      if (gesture.dy < -70) setTab('apps');
-    },
+    onPanResponderRelease: (_event, gesture) => { if (gesture.dy < -70) setTab('apps'); },
   }), []);
 
   useHomeHandler(event => {
     if (event.source === 'back' && event.isHome) event.cancel();
-  }, { isHome: tab === 'home', onHome: () => tab === 'apps' ? closeDrawer() : setTab('home') });
+  }, {
+    isHome: tab === 'home',
+    onHome: () => {
+      if (tab === 'apps') closeDrawer();
+      else if (tab === 'home' && pagerIndex === 0 && homePagerRef.isReady()) homePagerRef.navigate('Home');
+      else setTab('home');
+    },
+  });
 
   const appMap = useMemo(() => new Map(apps.map(app => [app.packageName, app])), [apps]);
   const filteredApps = useMemo(() => apps.filter(app => app.label.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())), [apps, search]);
@@ -331,6 +359,19 @@ function LauncherApp() {
       Alert.alert('Não foi possível abrir as mensagens', String(error));
     }
   };
+  const openScrcpyDevice = (device: LauncherDevice) => {
+    const url = Linking.createURL('connect', {
+      scheme: 'scrcpyandroid',
+      queryParams: {
+        name: device.name,
+        host: device.host,
+        port: String(device.port),
+      },
+    });
+    void Linking.openURL(url).catch(error => {
+      Alert.alert('Scrcpy Android indisponível', 'Instale ou atualize o app Scrcpy Android no dispositivo para abrir esta conexão.');
+    });
+  };
   const toggleVpn = async () => {
     if (vpnActionBusy) return;
     setVpnActionBusy(true);
@@ -374,35 +415,33 @@ function LauncherApp() {
   };
   const toggleLigma = async () => {
     if (ligmaActionBusy || !vpnQuery.data) return;
+    const wasOnline = ligmaOnline;
     setLigmaActionBusy(true);
     try {
-      // A missing result means the reachability check itself failed; never pulse
-      // the physical power button when the current state is unknown.
-      const firstProbe = await DevicePolicy.pingHost(ligmaPingIp, 1500);
-      if (firstProbe === null) throw new Error('Não foi possível verificar o estado do Ligma. Confira o IP configurado.');
-      let isOnline = firstProbe;
-      if (!isOnline) {
-        for (let attempt = 0; attempt < 2; attempt += 1) {
-          await new Promise(resolve => setTimeout(resolve, 350));
-          const probe = await DevicePolicy.pingHost(ligmaPingIp, 1500);
-          if (probe === null) throw new Error('Não foi possível verificar o estado do Ligma. Confira o IP configurado.');
-          isOnline = probe;
-          if (isOnline) break;
-        }
-      }
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 10_000);
       try {
         const response = await fetch(ligmaPostUrl, { method: 'POST', signal: controller.signal });
-        if (!response.ok) throw new Error(`O endpoint respondeu HTTP ${response.status}.`);
+        if (response.status !== 200) throw new Error(`O endpoint respondeu HTTP ${response.status}; era necessário HTTP 200.`);
       } finally {
         clearTimeout(timeout);
       }
-      // The known ESP32 endpoint is a physical-button pulse, so its action is a
-      // toggle. Refresh reachability shortly after the device starts or shuts down.
+      // Treat the acknowledged physical toggle as the expected next state,
+      // then fall back to the ping result after a short confirmation window.
+      setLigmaOptimisticState(!wasOnline);
+      if (ligmaOverrideTimer.current) clearTimeout(ligmaOverrideTimer.current);
+      ligmaOverrideTimer.current = setTimeout(() => {
+        setLigmaOptimisticState(null);
+        void query.invalidateQueries({ queryKey: ['ligmaPing', ligmaPingIp] });
+      }, 20_000);
       await query.invalidateQueries({ queryKey: ['ligmaPing', ligmaPingIp] });
-      if (!isOnline) setTimeout(() => { void query.invalidateQueries({ queryKey: ['ligmaPing', ligmaPingIp] }); }, 20_000);
     } catch (error) {
+      setLigmaOptimisticState(false);
+      if (ligmaOverrideTimer.current) clearTimeout(ligmaOverrideTimer.current);
+      ligmaOverrideTimer.current = setTimeout(() => {
+        setLigmaOptimisticState(null);
+        void query.invalidateQueries({ queryKey: ['ligmaPing', ligmaPingIp] });
+      }, 20_000);
       Alert.alert('Não foi possível alternar o Ligma', String(error));
     } finally {
       setLigmaActionBusy(false);
@@ -488,14 +527,22 @@ function LauncherApp() {
 
   return <SafeAreaView style={styles.safe} edges={['top', 'right', 'bottom', 'left']}>
     <StatusBar style="light" />
-    {(tab === 'home' || tab === 'apps') && <Animated.View style={[styles.homeScreen, homeUnderlayStyle]} {...homePanResponder.panHandlers}>
+    {(tab === 'home' || tab === 'apps') && <View style={styles.pagerShell}>
+    <NavigationContainer
+      ref={homePagerRef}
+      onReady={() => setPagerIndex(homePagerRef.getRootState()?.index ?? 1)}
+      onStateChange={state => setPagerIndex(state?.index ?? 1)}
+    >
+    <HomePager.Navigator initialRouteName="Home" tabBar={() => null} screenOptions={{ swipeEnabled: true, animationEnabled: true, lazy: false }}>
+    <HomePager.Screen name="Devices">{() => <DevicesTab onSelect={openScrcpyDevice} />}</HomePager.Screen>
+    <HomePager.Screen name="Home">{() => <Animated.View style={[styles.homeScreen, homeUnderlayStyle]} {...homePanResponder.panHandlers}>
       <View style={styles.topControls}>
         <Pressable style={[styles.vpnShortcut, vpnQuery.data && styles.vpnConnected, vpnActionBusy && styles.vpnBusy]} onPress={() => { void toggleVpn(); }} disabled={vpnActionBusy} accessibilityRole="switch" accessibilityLabel={vpnQuery.data ? 'Desconectar Tailscale VPN' : 'Conectar Tailscale VPN'} accessibilityState={{ checked: vpnQuery.data ?? false, disabled: vpnActionBusy }}>
           {tailscaleIcon ? <Image source={{ uri: tailscaleIcon }} style={styles.vpnIcon} /> : <Shield size={21} color={vpnQuery.data ? '#a5c7ae' : '#dce7de'} strokeWidth={2} />}
         </Pressable>
-        {vpnQuery.data && <Pressable style={[styles.ligmaShortcut, ligmaPingQuery.data === true && styles.vpnConnected, ligmaActionBusy && styles.vpnBusy]} onPress={() => { void toggleLigma(); }} onLongPress={openLigmaSettings} delayLongPress={450} disabled={ligmaActionBusy || ligmaPingQuery.data == null} accessibilityRole="switch" accessibilityLabel={ligmaPingQuery.data ? 'Desligar Ligma' : 'Ligar Ligma'} accessibilityHint="Mantenha pressionado para configurar o endereço de ping e a URL de controle." accessibilityState={{ checked: ligmaPingQuery.data === true, disabled: ligmaActionBusy || ligmaPingQuery.data == null }}>
-          {ligmaActionBusy || ligmaPingQuery.isFetching ? <ActivityIndicator size="small" color="#dce7de" /> : <Power size={19} color={ligmaPingQuery.data ? '#a5c7ae' : '#dce7de'} strokeWidth={2.2} />}
-        </Pressable>}
+        {vpnQuery.data && <TouchableOpacity activeOpacity={0.55} style={[styles.ligmaShortcut, ligmaOnline && styles.vpnConnected, ligmaActionBusy && styles.vpnBusy]} onPress={() => { void toggleLigma(); }} onLongPress={openLigmaSettings} delayLongPress={450} disabled={ligmaActionBusy} accessibilityRole="switch" accessibilityLabel={ligmaOnline ? 'Desligar Ligma' : 'Ligar Ligma'} accessibilityHint="Mantenha pressionado para configurar o endereço de ping e a URL de controle." accessibilityState={{ checked: ligmaOnline, disabled: ligmaActionBusy }}>
+          {ligmaActionBusy ? <ActivityIndicator size="small" color="#dce7de" /> : <View style={styles.ligmaIcon}><Computer size={20} color={ligmaOnline ? '#a5c7ae' : '#dce7de'} strokeWidth={2} /><CirclePower size={11} color={ligmaOnline ? '#a5c7ae' : '#dce7de'} strokeWidth={2.2} style={styles.ligmaPowerBadge} /></View>}
+        </TouchableOpacity>}
       </View>
       <Text style={styles.clock}>{now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</Text>
       <ScrollView contentContainerStyle={styles.homeApps} showsVerticalScrollIndicator={false}>
@@ -505,12 +552,17 @@ function LauncherApp() {
         <View style={styles.dockActions}>
           <Pressable style={styles.dockShortcut} onPress={() => { void openPhone(); }} accessibilityRole="button" accessibilityLabel="Abrir telefone"><Phone size={24} color="#dce7de" strokeWidth={2} /></Pressable>
           <Pressable style={styles.drawerButton} onPress={() => setTab('apps')} accessibilityRole="button" accessibilityLabel="Abrir todos os apps"><Grid3X3 size={24} color="#dce7de" strokeWidth={2} /></Pressable>
-          <Pressable style={styles.dockShortcut} onPress={() => setTab('r5')} accessibilityRole="button" accessibilityLabel="Abrir visualização do R5"><Camera size={22} color="#dce7de" strokeWidth={2} /></Pressable>
           <Pressable style={styles.dockShortcut} onPress={() => { void openMessages(); }} accessibilityRole="button" accessibilityLabel="Abrir mensagens"><MessageCircle size={24} color="#dce7de" strokeWidth={2} /></Pressable>
         </View>
         {!isHomeApp && <Pressable style={styles.setHomeButton} onPress={() => { void requestDefaultLauncher(); }}><Text style={styles.setHomeText}>Definir como launcher padrão</Text></Pressable>}
       </View>
-    </Animated.View>}
+    </Animated.View>}</HomePager.Screen>
+    </HomePager.Navigator>
+    </NavigationContainer>
+    <View style={styles.pageDots} accessibilityRole="progressbar" accessibilityLabel={`Página ${pagerIndex + 1} de 2`}>
+      {[0, 1].map(index => <View key={index} style={[styles.pageDot, pagerIndex === index ? styles.pageDotActive : styles.pageDotInactive]} />)}
+    </View>
+    </View>}
 
     {tab === 'apps' && <View pointerEvents="box-none" style={styles.drawerOverlay}>
       <Animated.View pointerEvents="none" style={[styles.drawerScrim, scrimAnimatedStyle]} />
@@ -532,8 +584,6 @@ function LauncherApp() {
         </View>
       </Animated.View>
     </View>}
-
-    {tab === 'r5' && <R5ScrcpyTab tailscaleActive={vpnQuery.data === true} />}
 
     {tab === 'settings' && <View style={styles.flex}>
       <View style={styles.pageBar}><Pressable onPress={() => setTab('apps')} style={styles.pageAction} accessibilityLabel="Voltar"><ChevronLeft size={24} color="#dce7de" strokeWidth={2} /></Pressable><Text style={styles.pageTitle}>Configurações</Text><View style={styles.pageAction} /></View>
@@ -722,7 +772,7 @@ const styles = StyleSheet.create({
   modalBackdrop: { flex: 1, justifyContent: 'center', padding: 24, backgroundColor: 'rgba(0,0,0,0.68)' }, updateModal: { padding: 20, borderRadius: 18, backgroundColor: '#1a201c', borderWidth: 1, borderColor: '#38443b' }, modalTitle: { color: '#e6eee7', fontSize: 19, fontWeight: '700' }, modalVersion: { marginTop: 8, color: '#a5c7ae', fontSize: 13, fontWeight: '600' }, modalCopy: { marginTop: 12, color: '#b8c2ba', fontSize: 13, lineHeight: 20 }, downloadProgress: { marginTop: 14, color: '#a5c7ae', fontSize: 12 }, installButton: { minHeight: 46, marginTop: 20, borderRadius: 11, backgroundColor: '#a5c7ae', alignItems: 'center', justifyContent: 'center' }, installButtonBusy: { opacity: 0.7 }, installButtonText: { color: '#152019', fontSize: 14, fontWeight: '700' }, modalCancel: { minHeight: 42, marginTop: 6, alignItems: 'center', justifyContent: 'center' }, modalCancelText: { color: '#b8c2ba', fontSize: 13, fontWeight: '600' }, ligmaFieldLabel: { color: '#b8c2ba', fontSize: 12, fontWeight: '600', marginTop: 16, marginBottom: 6 }, ligmaInput: { minHeight: 44, paddingHorizontal: 12, borderWidth: 1, borderColor: '#354038', borderRadius: 10, color: '#e5ece6', backgroundColor: '#101310', fontSize: 13 },
   appActionModal: { padding: 20, borderRadius: 18, backgroundColor: '#1a201c', borderWidth: 1, borderColor: '#38443b' }, appActionHeader: { flexDirection: 'row', alignItems: 'center', gap: 13 }, appActionIcon: { width: 48, height: 48, borderRadius: 13 }, appActionTitleWrap: { flex: 1 }, appActionUsage: { marginTop: 4, color: '#9aa69c', fontSize: 12 }, appActionPackage: { marginTop: 15, color: '#9aa69c', fontSize: 11 }, appActionButton: { minHeight: 44, marginTop: 18, borderRadius: 10, backgroundColor: '#252d27', alignItems: 'center', justifyContent: 'center' }, appActionButtonText: { color: '#dce7de', fontSize: 13, fontWeight: '600' }, appUninstallButton: { minHeight: 44, marginTop: 9, borderRadius: 10, backgroundColor: '#3a2523', alignItems: 'center', justifyContent: 'center' }, appUninstallText: { color: '#f0a49c', fontSize: 13, fontWeight: '700' },
   safe: { flex: 1, backgroundColor: '#101310' }, flex: { flex: 1 }, loading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  homeScreen: { flex: 1, backgroundColor: '#101310', alignItems: 'center' }, topControls: { position: 'absolute', zIndex: 2, top: 8, right: 16, flexDirection: 'row', gap: 8 }, vpnShortcut: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: '#252d27' }, ligmaShortcut: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: '#252d27' }, vpnIcon: { width: 22, height: 22, resizeMode: 'contain' }, drawerOverlay: { ...StyleSheet.absoluteFill, overflow: 'hidden', zIndex: 5 }, drawerScrim: { ...StyleSheet.absoluteFill, backgroundColor: '#000000' }, drawerSheet: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: '#101310', borderTopLeftRadius: 24, borderTopRightRadius: 24, overflow: 'hidden' }, drawerHandleArea: { paddingTop: 8, paddingBottom: 8, backgroundColor: '#101310' }, drawerHandle: { alignSelf: 'center', width: 38, height: 4, borderRadius: 2, backgroundColor: '#59645b', marginBottom: 2 }, drawerListGestureArea: { flex: 1 }, clock: { color: '#edf2ed', fontSize: 62, fontWeight: '300', letterSpacing: -2, fontVariant: ['tabular-nums'], marginTop: 48 }, homeApps: { flexGrow: 1, width: '100%', paddingHorizontal: 24, paddingTop: 36, paddingBottom: 16 }, homeFavorites: { width: '100%', gap: 2 }, homeFavorite: { minHeight: 52, justifyContent: 'center', paddingHorizontal: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#303a33' }, homeFavoriteLabel: { color: '#e2eae3', fontSize: 16, fontWeight: '500' }, appGrid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 18 }, favoriteOrder: { width: 24, color: '#8d998f', fontSize: 12, textAlign: 'right' },
+  pagerShell: { flex: 1, backgroundColor: '#101310' }, pageDots: { height: 20, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7 }, pageDot: { width: 5, height: 5, borderRadius: 3 }, pageDotActive: { backgroundColor: '#a5c7ae' }, pageDotInactive: { backgroundColor: '#3b453d' }, homeScreen: { flex: 1, backgroundColor: '#101310', alignItems: 'center' }, topControls: { position: 'absolute', zIndex: 2, top: 8, right: 16, flexDirection: 'row', gap: 8 }, vpnShortcut: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: '#252d27' }, ligmaShortcut: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: '#252d27' }, ligmaIcon: { width: 22, height: 22, alignItems: 'center', justifyContent: 'center' }, ligmaPowerBadge: { position: 'absolute', right: -2, bottom: -1, backgroundColor: '#252d27', borderRadius: 6 }, vpnIcon: { width: 22, height: 22, resizeMode: 'contain' }, drawerOverlay: { ...StyleSheet.absoluteFill, overflow: 'hidden', zIndex: 5 }, drawerScrim: { ...StyleSheet.absoluteFill, backgroundColor: '#000000' }, drawerSheet: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: '#101310', borderTopLeftRadius: 24, borderTopRightRadius: 24, overflow: 'hidden' }, drawerHandleArea: { paddingTop: 8, paddingBottom: 8, backgroundColor: '#101310' }, drawerHandle: { alignSelf: 'center', width: 38, height: 4, borderRadius: 2, backgroundColor: '#59645b', marginBottom: 2 }, drawerListGestureArea: { flex: 1 }, clock: { color: '#edf2ed', fontSize: 62, fontWeight: '300', letterSpacing: -2, fontVariant: ['tabular-nums'], marginTop: 48 }, homeApps: { flexGrow: 1, width: '100%', paddingHorizontal: 24, paddingTop: 36, paddingBottom: 16 }, homeFavorites: { width: '100%', gap: 2 }, homeFavorite: { minHeight: 52, justifyContent: 'center', paddingHorizontal: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#303a33' }, homeFavoriteLabel: { color: '#e2eae3', fontSize: 16, fontWeight: '500' }, appGrid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 18 }, favoriteOrder: { width: 24, color: '#8d998f', fontSize: 12, textAlign: 'right' },
   dock: { minHeight: 78, width: '100%', alignItems: 'center', justifyContent: 'flex-end', paddingHorizontal: 22, paddingBottom: 5, gap: 4 }, dockActions: { minHeight: 62, width: '100%', flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 14 }, dockShortcut: { width: 54, height: 54, borderRadius: 27, alignItems: 'center', justifyContent: 'center', backgroundColor: '#252d27' }, vpnConnected: { backgroundColor: '#2d4132' }, vpnBusy: { opacity: 0.55 }, setHomeButton: { borderRadius: 20, paddingHorizontal: 16, paddingVertical: 8, backgroundColor: '#252d27' }, setHomeText: { color: '#dce7de', fontSize: 12, fontWeight: '600' }, drawerButton: { width: 54, height: 54, borderRadius: 27, alignItems: 'center', justifyContent: 'center', backgroundColor: '#252d27' },
   pageBar: { minHeight: 54, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 14 }, pageTitle: { color: '#e6eee7', fontSize: 18, fontWeight: '600' }, pageAction: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center' }, inputSearch: { height: 44, backgroundColor: '#202722', borderRadius: 12, marginHorizontal: 18, marginTop: 6, paddingHorizontal: 14 }, searchInput: { flex: 1, color: '#e6eee7', fontSize: 14, paddingVertical: 8 }, drawerGrid: { paddingHorizontal: 10, paddingTop: 18, paddingBottom: 24 },
   tile: { width: '25%', minHeight: 98, alignItems: 'center', position: 'relative', paddingTop: 3 }, tileOpen: { alignItems: 'center', width: '100%' }, appIcon: { width: 54, height: 54, borderRadius: 16 }, tileName: { maxWidth: '94%', marginTop: 6, color: '#e1e9e2', fontSize: 11, fontWeight: '600', textAlign: 'center' }, tileUsage: { color: '#9aa69c', fontSize: 9, marginTop: 2 },
